@@ -25,10 +25,10 @@ y reportes de ganancia por categoría y por socia.
 
 ## Estructura
 
-- `supabase/migrations/`: base de datos, funciones (`registrar_venta`, `registrar_compra`, `anular_venta`, `ajustar_inventario`, `reporte_periodo`) y seguridad por filas.
+- `supabase/migrations/`: base de datos, funciones (`registrar_venta`, `registrar_compra`, `anular_compra`, `corregir_compra`, `anular_venta`, `ajustar_inventario`, `reporte_periodo`) y seguridad por filas.
 - `supabase/seed.sql`: socias, categorías, líneas y los 116 productos de los Excel (existencia de criollos en 0: las unidades del Excel eran de ejemplo).
 - `supabase/functions/crear-usuario`: crea usuarios desde Ajustes.
-- `src/`: aplicación React (Vite).
+- `src/`: aplicación React (Vite). `src/excelProductos.js`: plantilla de Excel para cargar productos.
 
 ## Desarrollo
 
@@ -37,3 +37,12 @@ cp .env.example .env   # poner URL y clave pública del proyecto Supabase
 npm install
 npm run dev
 ```
+
+## Publicación
+
+Cada merge a `main` ejecuta `.github/workflows/publicar.yml`:
+
+1. Aplica en Supabase las migraciones nuevas de `supabase/migrations/` (`supabase db push`). Necesita el secreto de GitHub `SUPABASE_DB_URL`: la cadena de conexión "Session pooler" del proyecto (Supabase > Connect), con la contraseña de la base de datos.
+2. Si la base de datos quedó al día, publica la app en GitHub Pages.
+
+Las migraciones nuevas se nombran `AAAAMMDDHHMMSS_descripcion.sql`.

@@ -45,12 +45,13 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .error { color: var(--peligro); }
 .ok { color: var(--verde-2); }
 dialog { border: 0; border-radius: 12px; padding: 20px; max-width: 520px; width: calc(100% - 32px); }
+dialog.ancho { max-width: 860px; }
 dialog::backdrop { background: rgba(0,0,0,.35); }
 
 /* ───── Menú flotante inferior en celular ───── */
 .menu-movil, .menu-mas { display: none; }
 @media (max-width: 700px) {
-  .barra nav, .barra .salir { display: none; }
+  .barra nav, .barra .quien { display: none; }
   .barra { justify-content: center; }
   main { padding-bottom: calc(140px + env(safe-area-inset-bottom)); }
   .menu-movil {
@@ -84,3 +85,9 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
     text-decoration: none; box-shadow: 0 4px 14px rgba(0,0,0,.2);
   }
 }
+
+/* Usuario que está trabajando */
+.quien { display: flex; align-items: center; gap: 6px; }
+.quien > span { display: grid; text-align: right; line-height: 1.15; margin-right: 4px; font-size: .9rem; }
+.quien small, .quien-movil small { color: var(--gris); font-size: .75rem; }
+.quien-movil { display: grid; padding: 6px 12px 8px; border-bottom: 1px solid var(--linea); margin-bottom: 4px; }
