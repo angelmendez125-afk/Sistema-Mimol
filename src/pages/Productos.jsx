@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import Busqueda from '../Busqueda.jsx';
 import { supabase, RD, q } from '../supabase.js';
 import { useSesion } from '../App.jsx';
 import { descargarPlantilla, leerPlantilla } from '../excelProductos.js';
@@ -106,7 +107,7 @@ export default function Productos() {
         </div>}
       </div>
       <div className="tarjeta fila">
-        <input placeholder="Buscar…" value={busca} onChange={(e) => setBusca(e.target.value)} />
+        <Busqueda placeholder="Buscar…" value={busca} onChange={setBusca} />
         <select value={cat} onChange={(e) => setCat(e.target.value)}>
           <option value="">Todas las categorías</option>
           {categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}

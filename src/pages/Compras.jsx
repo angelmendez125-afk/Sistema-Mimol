@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import Busqueda from '../Busqueda.jsx';
 import { supabase, RD, q } from '../supabase.js';
 
 export default function Compras() {
@@ -80,7 +81,7 @@ export default function Compras() {
           <label>Proveedor<input value={proveedor} onChange={(e) => setProveedor(e.target.value)} /></label>
           <label>Notas<input value={notas} onChange={(e) => setNotas(e.target.value)} /></label>
         </div>
-        <label>Agregar producto<input placeholder="Escribe al menos 2 letras…" value={busca} onChange={(e) => setBusca(e.target.value)} /></label>
+        <label>Agregar producto<Busqueda placeholder="Escribe al menos 2 letras…" value={busca} onChange={setBusca} /></label>
         {!!sugeridos.length && <div className="rejilla">{sugeridos.map((p) => (
           <button key={p.id} className="producto" onClick={() => agregar(p)}>
             <span>{p.nombre}<small>{p.categorias?.nombre}{p.lineas ? ' · ' + p.lineas.nombre : ''}</small></span>

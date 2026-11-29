@@ -146,3 +146,14 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
   font: 600 .68rem/1.5 ui-monospace, monospace; opacity: .7; vertical-align: middle; }
 .ayuda-teclas { flex: 0 0 auto !important; min-width: 0 !important; padding: 8px 10px; }
 @media (max-width: 860px) { .tecla, .ayuda-teclas { display: none; } }
+
+/* Búsqueda con botón para borrar */
+.busqueda { position: relative; display: block; min-width: 140px; }
+.fila > .busqueda { flex: 1; }
+.busqueda input { padding-right: 36px; }
+.busqueda input::-webkit-search-cancel-button { display: none; }
+.borrar-busqueda {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 28px; height: 28px; padding: 0;
+  border-radius: 50%; background: #ece6d8; color: var(--tinta); font-size: .85rem; line-height: 1;
+}
+.borrar-busqueda:hover { background: var(--terracota); color: white; }

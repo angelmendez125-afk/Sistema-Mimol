@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import Busqueda from '../Busqueda.jsx';
 import { supabase, RD, q } from '../supabase.js';
 import { imprimir, compartir, descargar, compartirCotizacion, descargarCotizacion } from '../comprobante.js';
 import { useSesion } from '../App.jsx';
@@ -234,7 +235,7 @@ export default function Caja() {
           <button type="button" className="sec ayuda-teclas" title="Atajos de teclado (F1)" onClick={() => dlgAyuda.current.showModal()}>⌨</button>
         </div>
         <div className="fila" style={{ marginBottom: 12 }}>
-          <input id="caja-buscar" placeholder="Buscar producto o escanear código… (F2)" value={busca} onChange={(e) => setBusca(e.target.value)} autoFocus
+          <Busqueda id="caja-buscar" placeholder="Buscar producto o escanear código… (F2)" value={busca} onChange={setBusca} autoFocus
             onKeyDown={(e) => { if (e.key === 'Enter' && lista.length === 1) { agregar(lista[0]); setBusca(''); } }} />
           <select value={cat} onChange={(e) => setCat(e.target.value)} style={{ maxWidth: 220 }}>
             <option value="">Todas las categorías</option>
