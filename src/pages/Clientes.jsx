@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import Busqueda from '../Busqueda.jsx';
 import { supabase, RD, q } from '../supabase.js';
 import { useSesion } from '../App.jsx';
 
@@ -63,7 +64,7 @@ export default function Clientes() {
         <button style={{ flex: 0 }} onClick={() => { setForm(vacio); dlg.current.showModal(); }}>Nuevo cliente</button>
       </div>
       <div className="tarjeta fila">
-        <input placeholder="Buscar por nombre o teléfono…" value={busca} onChange={(e) => setBusca(e.target.value)} />
+        <Busqueda placeholder="Buscar por nombre o teléfono…" value={busca} onChange={setBusca} />
         <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" style={{ width: 'auto' }} checked={soloDeben} onChange={(e) => setSoloDeben(e.target.checked)} />Solo con saldo pendiente</label>
         <span>Total por cobrar: <b>{RD(totalDeuda)}</b></span>
       </div>
