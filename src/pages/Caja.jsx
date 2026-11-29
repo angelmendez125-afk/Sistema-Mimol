@@ -99,6 +99,17 @@ export default function Caja() {
   return (
     <div className="caja">
       <section>
+        <div className="tarjeta fila" style={{ marginBottom: 12, alignItems: 'center' }}>
+          <label style={{ flex: 2 }}>1. Cliente de esta venta
+            <select value={cliente} onChange={(e) => elegirCliente(e.target.value)}>
+              <option value="">Consumidor final</option>
+              {clientes.map((c) => <option key={c.cliente_id} value={c.cliente_id}>{c.nombre}{c.tipo_precio === 'vendedor' ? ' · vendedor' : ''}{Number(c.descuento_pct) > 0 ? ` · ${Number(c.descuento_pct)}% desc.` : ''}{Number(c.saldo) > 0 ? ` (debe ${RD(c.saldo)})` : ''}</option>)}
+            </select>
+          </label>
+          <span className={'etiqueta' + (tipoPrecio === 'vendedor' ? ' aviso' : '')} style={{ flex: 0, whiteSpace: 'nowrap', fontSize: '.85rem', padding: '6px 10px' }}>
+            Precios de {tipoPrecio === 'vendedor' ? 'vendedor' : 'consumidor'}{pctCliente > 0 ? ` · ${pctCliente}% desc.` : ''}
+          </span>
+        </div>
         <div className="fila" style={{ marginBottom: 12 }}>
           <input placeholder="Buscar producto o escanear código…" value={busca} onChange={(e) => setBusca(e.target.value)} autoFocus
             onKeyDown={(e) => { if (e.key === 'Enter' && lista.length === 1) { agregar(lista[0]); setBusca(''); } }} />
@@ -159,12 +170,6 @@ export default function Caja() {
         ))}
         {!!carrito.length && (
           <div style={{ display: 'grid', gap: 10, marginTop: 12 }}>
-            <label>Cliente
-              <select value={cliente} onChange={(e) => elegirCliente(e.target.value)}>
-                <option value="">Consumidor final</option>
-                {clientes.map((c) => <option key={c.cliente_id} value={c.cliente_id}>{c.nombre}{Number(c.descuento_pct) > 0 ? ` · ${Number(c.descuento_pct)}% desc.` : ''}{c.tipo_precio === 'vendedor' ? ' · vendedor' : ''}{Number(c.saldo) > 0 ? ` (debe ${RD(c.saldo)})` : ''}</option>)}
-              </select>
-            </label>
             <div className="fila">
               <label>Forma de pago
                 <select value={pago} onChange={(e) => setPago(e.target.value)}>
