@@ -58,7 +58,10 @@ export default function Productos() {
   }
 
   const lineasCat = lineas.filter((l) => l.categoria_id === form.categoria_id);
-  const recargoCat = Number(categorias.find((c) => c.id === form.categoria_id)?.recargo_consumidor || 0);
+  const linSel = lineas.find((l) => l.id === form.linea_id);
+  const catSel = categorias.find((c) => c.id === form.categoria_id);
+  const recargoCat = Number(linSel?.recargo_consumidor ?? catSel?.recargo_consumidor ?? 0);
+  const baseCat = linSel?.base_consumidor || catSel?.base_consumidor || 'precio';
 
   return (
     <div>
@@ -126,8 +129,8 @@ export default function Productos() {
             <label>Costo<input type="number" step="0.01" min="0" value={form.costo} onChange={(e) => setForm({ ...form, costo: e.target.value })} /></label>
             <label>Mínimo<input type="number" min="0" value={form.minimo} onChange={(e) => setForm({ ...form, minimo: e.target.value })} /></label>
           </div>
-          {!!recargoCat && <label>Precio consumidor fijo (vacío = vendedor + {recargoCat}% automático)
-            <input type="number" step="0.01" min="0" value={form.precio_consumidor} placeholder={`Automático: ${RD(Number(form.precio || 0) * (1 + recargoCat / 100))} aprox.`}
+          {!!recargoCat && <label>Precio consumidor fijo (vacío = {baseCat === 'costo' ? 'costo' : 'precio vendedor'} + {+recargoCat.toFixed(2)}% automático)
+            <input type="number" step="0.01" min="0" value={form.precio_consumidor} placeholder={`Automático: ${RD(Number((baseCat === 'costo' ? form.costo : form.precio) || 0) * (1 + recargoCat / 100))} aprox.`}
               onChange={(e) => setForm({ ...form, precio_consumidor: e.target.value })} /></label>}
           <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" style={{ width: 'auto' }} checked={form.aplica_itbis} onChange={(e) => setForm({ ...form, aplica_itbis: e.target.checked })} />Lleva ITBIS (cuando se active)</label>
           <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" style={{ width: 'auto' }} checked={form.activo} onChange={(e) => setForm({ ...form, activo: e.target.checked })} />Activo</label>

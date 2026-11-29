@@ -3,7 +3,12 @@
 -- El precio registrado en productos es el de VENDEDOR. Si la categoría tiene recargo,
 -- el precio de consumidor = precio × (1 + recargo/100), redondeado según configuración.
 -- Un producto puede fijar su propio precio de consumidor (precio_consumidor).
-alter table categorias add column recargo_consumidor numeric(6,2) check (recargo_consumidor >= 0);
+-- La regla puede calcularse sobre el precio de vendedor o sobre el costo, y una línea
+-- (p. ej. Criollos) puede tener su propia regla, que manda sobre la de su categoría.
+alter table categorias add column recargo_consumidor numeric(8,4) check (recargo_consumidor >= 0);
+alter table categorias add column base_consumidor text not null default 'precio' check (base_consumidor in ('precio', 'costo'));
+alter table lineas add column recargo_consumidor numeric(8,4) check (recargo_consumidor >= 0);
+alter table lineas add column base_consumidor text check (base_consumidor in ('precio', 'costo'));
 alter table productos add column precio_consumidor numeric(12,2) check (precio_consumidor >= 0);
 alter table configuracion add column redondeo_precio numeric(8,2) not null default 1 check (redondeo_precio > 0);
 
@@ -17,22 +22,29 @@ alter table ventas add column tipo_precio text not null default 'consumidor'
   check (tipo_precio in ('consumidor', 'vendedor'));
 
 -- Precio de consumidor calculado.
-create or replace function calcular_precio_consumidor(p_precio numeric, p_recargo numeric, p_fijo numeric, p_redondeo numeric)
+create or replace function calcular_precio_consumidor(p_precio numeric, p_costo numeric, p_base text,
+  p_recargo numeric, p_fijo numeric, p_redondeo numeric)
 returns numeric language sql immutable set search_path = public as $$
   select case
     when p_fijo is not null then p_fijo
     when p_recargo is null or p_recargo = 0 then p_precio
-    else ceil(p_precio * (1 + p_recargo / 100) / p_redondeo) * p_redondeo
+    -- Sin costo registrado no se puede calcular sobre el costo: se usa el precio de vendedor.
+    when p_base = 'costo' and coalesce(p_costo, 0) = 0 then p_precio
+    else ceil((case when p_base = 'costo' then p_costo else p_precio end) * (1 + p_recargo / 100) / p_redondeo) * p_redondeo
   end;
 $$;
 
 create or replace view productos_precios with (security_invoker = true) as
 select p.*,
        p.precio as precio_vendedor,
-       calcular_precio_consumidor(p.precio, c.recargo_consumidor, p.precio_consumidor, cfg.redondeo_precio) as precio_venta_consumidor,
-       c.recargo_consumidor is not null and c.recargo_consumidor > 0 or p.precio_consumidor is not null as tiene_dos_precios
+       calcular_precio_consumidor(p.precio, p.costo,
+         coalesce(l.base_consumidor, c.base_consumidor),
+         coalesce(l.recargo_consumidor, c.recargo_consumidor),
+         p.precio_consumidor, cfg.redondeo_precio) as precio_venta_consumidor,
+       coalesce(l.recargo_consumidor, c.recargo_consumidor, 0) > 0 or p.precio_consumidor is not null as tiene_dos_precios
 from productos p
 join categorias c on c.id = p.categoria_id
+left join lineas l on l.id = p.linea_id
 cross join configuracion cfg;
 
 -- Saldos: se agregan descuento y tipo de precio del cliente (columnas al final).
@@ -120,3 +132,8 @@ end $$;
 
 revoke execute on function registrar_venta(jsonb, tipo_pago, uuid, numeric, text, text) from public, anon;
 grant execute on function registrar_venta(jsonb, tipo_pago, uuid, numeric, text, text) to authenticated;
+
+-- Criollos: precio de consumidor = costo × 435/175 (175 → 435), redondeado hacia arriba a RD$5.
+update lineas set recargo_consumidor = round((435.0 / 175 - 1) * 100, 4), base_consumidor = 'costo'
+where nombre = 'Criollos';
+update configuracion set redondeo_precio = 5;
