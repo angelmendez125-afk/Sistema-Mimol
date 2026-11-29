@@ -13,6 +13,8 @@ export default function Ajustes() {
   const [error, setError] = useState('');
   const [editando, setEditando] = useState(null);
   const dlgUsuario = useRef();
+  const [socia, setSocia] = useState(null);
+  const dlgSocia = useRef();
   const { session } = useSesion();
   const yo = session.user.id;
 
@@ -21,7 +23,7 @@ export default function Ajustes() {
       q(supabase.from('configuracion').select('*').single()),
       q(supabase.rpc('usuarios_con_correo')),
       q(supabase.from('categorias').select('*, categoria_reparto(porcentaje, socias(nombre)), lineas(id, nombre, recargo_consumidor, base_consumidor)').order('nombre')),
-      q(supabase.from('socias').select('*').eq('activa', true).order('nombre')),
+      q(supabase.from('socias').select('*').order('nombre')),
     ]);
     setCfg(c); setUsuarios(u); setCategorias(cat); setSocias(s);
   }
@@ -69,6 +71,16 @@ export default function Ajustes() {
     const filas = Object.entries(nuevaCat.reparto).filter(([, p]) => Number(p) > 0).map(([socia_id, p]) => ({ categoria_id: cat.id, socia_id, porcentaje: Number(p) }));
     await q(supabase.from('categoria_reparto').insert(filas));
     setNuevaCat({ nombre: '', reparto: {} }); await cargar(); ok('Categoría creada.');
+  }); };
+
+  const sociasActivas = socias.filter((s) => s.activa);
+  const abrirSocia = (s) => { setSocia(s ? { ...s } : { nombre: '', telefono: '', correo: '', documento: '', notas: '', activa: true }); dlgSocia.current.showModal(); };
+  const guardarSocia = (e) => { e.preventDefault(); run(async () => {
+    const { id, ...d } = socia;
+    const datos = Object.fromEntries(Object.entries(d).map(([k, v]) => [k, typeof v === 'string' ? (v.trim() || null) : v]));
+    if (!datos.nombre) throw new Error('Escribe el nombre de la socia.');
+    await q(id ? supabase.from('socias').update(datos).eq('id', id) : supabase.from('socias').insert(datos));
+    dlgSocia.current.close(); setSocia(null); await cargar(); ok(`${datos.nombre}: datos guardados.`);
   }); };
 
   if (!cfg) return <p>{error || 'Cargando…'}</p>;
@@ -129,6 +141,38 @@ export default function Ajustes() {
       </div>
 
       <div className="tarjeta tabla">
+        <h2>Socias</h2>
+        <table>
+          <thead><tr><th>Nombre</th><th>Teléfono</th><th>Correo</th><th>Cédula</th><th>Le corresponde</th><th></th></tr></thead>
+          <tbody>{socias.map((s) => (
+            <tr key={s.id} style={s.activa ? {} : { opacity: .55 }}>
+              <td><b>{s.nombre}</b>{!s.activa && <small> (inactiva)</small>}{s.notas && <><br /><small>{s.notas}</small></>}</td>
+              <td>{s.telefono || '—'}</td><td>{s.correo || '—'}</td><td>{s.documento || '—'}</td>
+              <td><small>{categorias.flatMap((c) => c.categoria_reparto.filter((r) => r.socias?.nombre === s.nombre)
+                .map((r) => `${c.nombre}${+r.porcentaje !== 100 ? ` ${+r.porcentaje}%` : ''}`)).join(' · ') || '—'}</small></td>
+              <td><button type="button" className="mini sec" onClick={() => abrirSocia(s)}>Editar</button></td></tr>))}</tbody>
+        </table>
+        <button type="button" className="sec" style={{ marginTop: 12 }} onClick={() => abrirSocia(null)}>Agregar socia</button>
+        <dialog ref={dlgSocia}>
+          {socia && <form onSubmit={guardarSocia} style={{ display: 'grid', gap: 10 }}>
+            <h2>{socia.id ? 'Editar socia' : 'Nueva socia'}</h2>
+            <label>Nombre<input required value={socia.nombre} onChange={(e) => setSocia({ ...socia, nombre: e.target.value })} /></label>
+            <div className="fila">
+              <label>Teléfono<input type="tel" value={socia.telefono || ''} onChange={(e) => setSocia({ ...socia, telefono: e.target.value })} /></label>
+              <label>Cédula<input value={socia.documento || ''} onChange={(e) => setSocia({ ...socia, documento: e.target.value })} /></label>
+            </div>
+            <label>Correo<input type="email" value={socia.correo || ''} onChange={(e) => setSocia({ ...socia, correo: e.target.value })} /></label>
+            <label>Notas<input value={socia.notas || ''} onChange={(e) => setSocia({ ...socia, notas: e.target.value })} placeholder="Ej.: cuenta para transferirle su parte" /></label>
+            {socia.id && <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" style={{ width: 'auto' }} checked={socia.activa}
+              onChange={(e) => setSocia({ ...socia, activa: e.target.checked })} />Activa (si la desactivas deja de salir en el cuadre)</label>}
+            {error && <div className="error">{error}</div>}
+            <div className="fila"><button type="button" className="sec" onClick={() => dlgSocia.current.close()}>Cancelar</button><button>Guardar</button></div>
+          </form>}
+        </dialog>
+        <small>Solo las administradoras ven esta información. El reparto de cada categoría se ve abajo.</small>
+      </div>
+
+      <div className="tarjeta tabla">
         <h2>Categorías y reparto</h2>
         <table>
           <thead><tr><th>Categoría / línea</th><th>Reparto</th><th>Precio de consumidor</th></tr></thead>
@@ -143,7 +187,7 @@ export default function Ajustes() {
         </table>
         <form className="fila" onSubmit={crearCategoria} style={{ marginTop: 12 }}>
           <label>Nueva categoría<input required value={nuevaCat.nombre} onChange={(e) => setNuevaCat({ ...nuevaCat, nombre: e.target.value })} /></label>
-          {socias.map((s) => (
+          {sociasActivas.map((s) => (
             <label key={s.id}>% {s.nombre}<input type="number" min="0" max="100" value={nuevaCat.reparto[s.id] || ''}
               onChange={(e) => setNuevaCat({ ...nuevaCat, reparto: { ...nuevaCat.reparto, [s.id]: e.target.value } })} /></label>))}
           <button disabled={suma !== 100}>Crear ({suma}%)</button>
