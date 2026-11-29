@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { supabase, q } from '../supabase.js';
+import { useSesion } from '../App.jsx';
 
 export default function Ajustes() {
   const [cfg, setCfg] = useState(null);
@@ -10,6 +11,10 @@ export default function Ajustes() {
   const [nuevaCat, setNuevaCat] = useState({ nombre: '', reparto: {} });
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
+  const [editando, setEditando] = useState(null);
+  const dlgUsuario = useRef();
+  const { session } = useSesion();
+  const yo = session.user.id;
 
   async function cargar() {
     const [c, u, cat, s] = await Promise.all([
@@ -32,6 +37,19 @@ export default function Ajustes() {
     const { data, error } = await supabase.functions.invoke('crear-usuario', { body: nuevoU });
     if (error || data?.error) throw new Error(data?.error || error.message);
     setNuevoU({ nombre: '', correo: '', clave: '', rol: 'cajera' }); await cargar(); ok('Usuario creado.');
+  }); };
+
+  const editarUsuario = (e) => { e.preventDefault(); run(async () => {
+    const original = usuarios.find((u) => u.id === editando.id);
+    const body = { id: editando.id };
+    if (editando.nombre.trim() !== original.nombre) body.nombre = editando.nombre;
+    if (editando.correo.trim().toLowerCase() !== (original.correo || '').toLowerCase()) body.correo = editando.correo;
+    if (editando.clave) body.clave = editando.clave;
+    if (Object.keys(body).length === 1) { dlgUsuario.current.close(); return; }
+    const { data, error } = await supabase.functions.invoke('editar-usuario', { body });
+    if (error || data?.error) throw new Error(data?.error || (await error.context?.json?.().catch(() => null))?.error || error.message);
+    dlgUsuario.current.close(); setEditando(null); await cargar();
+    ok(body.clave ? `${editando.nombre}: datos y contraseña actualizados. Comunícale la contraseña nueva.` : `${editando.nombre}: datos actualizados.`);
   }); };
 
   const cambiarUsuario = (u, campo, valor) => run(async () => {
@@ -81,11 +99,12 @@ export default function Ajustes() {
       <div className="tarjeta tabla">
         <h2>Usuarios</h2>
         <table>
-          <thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Activo</th></tr></thead>
+          <thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Activo</th><th></th></tr></thead>
           <tbody>{usuarios.map((u) => (
-            <tr key={u.id}><td>{u.nombre}</td><td>{u.correo}</td>
-              <td><select value={u.rol} onChange={(e) => cambiarUsuario(u, 'rol', e.target.value)}><option value="administradora">Administradora</option><option value="cajera">Cajera</option></select></td>
-              <td><input type="checkbox" style={{ width: 'auto' }} checked={u.activo} onChange={(e) => cambiarUsuario(u, 'activo', e.target.checked)} /></td></tr>))}</tbody>
+            <tr key={u.id}><td>{u.nombre}{u.id === yo && <small> (tú)</small>}</td><td>{u.correo}</td>
+              <td><select value={u.rol} disabled={u.id === yo} title={u.id === yo ? 'No puedes cambiar tu propio rol' : ''} onChange={(e) => cambiarUsuario(u, 'rol', e.target.value)}><option value="administradora">Administradora</option><option value="cajera">Cajera</option></select></td>
+              <td><input type="checkbox" style={{ width: 'auto' }} checked={u.activo} disabled={u.id === yo} title={u.id === yo ? 'No puedes desactivarte a ti misma' : ''} onChange={(e) => cambiarUsuario(u, 'activo', e.target.checked)} /></td>
+              <td><button type="button" className="mini sec" onClick={() => { setEditando({ id: u.id, nombre: u.nombre, correo: u.correo || '', clave: '' }); dlgUsuario.current.showModal(); }}>Editar</button></td></tr>))}</tbody>
         </table>
         <form className="fila" onSubmit={crearUsuario} style={{ marginTop: 12 }}>
           <label>Nombre<input required value={nuevoU.nombre} onChange={(e) => setNuevoU({ ...nuevoU, nombre: e.target.value })} /></label>
@@ -94,6 +113,18 @@ export default function Ajustes() {
           <label>Rol<select value={nuevoU.rol} onChange={(e) => setNuevoU({ ...nuevoU, rol: e.target.value })}><option value="cajera">Cajera</option><option value="administradora">Administradora</option></select></label>
           <button>Crear usuario</button>
         </form>
+        <dialog ref={dlgUsuario}>
+          {editando && <form onSubmit={editarUsuario} style={{ display: 'grid', gap: 10 }}>
+            <h2>Editar usuario</h2>
+            <label>Nombre<input required value={editando.nombre} onChange={(e) => setEditando({ ...editando, nombre: e.target.value })} /></label>
+            <label>Correo (con el que entra)<input required type="email" value={editando.correo} onChange={(e) => setEditando({ ...editando, correo: e.target.value })} /></label>
+            <label>Contraseña nueva (déjala vacía para no cambiarla)
+              <input minLength="8" autoComplete="new-password" value={editando.clave} onChange={(e) => setEditando({ ...editando, clave: e.target.value })} placeholder="Mínimo 8 caracteres" /></label>
+            {editando.clave && <small>Al guardar, la contraseña anterior deja de funcionar. Comunícale la nueva a la persona.</small>}
+            {error && <div className="error">{error}</div>}
+            <div className="fila"><button type="button" className="sec" onClick={() => dlgUsuario.current.close()}>Cancelar</button><button>Guardar</button></div>
+          </form>}
+        </dialog>
         <small>Cajera: vende, registra clientes y abonos, ve el inventario. Administradora: todo, incluidos costos, compras, reportes y anulaciones.</small>
       </div>
 
