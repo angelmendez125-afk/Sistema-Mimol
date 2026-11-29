@@ -30,16 +30,23 @@ export async function cargarVenta(id) {
 const fecha = (f) => new Date(f).toLocaleString('es-DO', { dateStyle: 'short', timeStyle: 'short' });
 const pago = { efectivo: 'Efectivo', tarjeta: 'Tarjeta', transferencia: 'Transferencia', credito: 'Crédito' };
 
+const condicion = (venta) => (venta.tipo_pago === 'credito' ? 'CRÉDITO' : 'CONTADO');
+
 /** Ticket de 80 mm (impresora térmica). */
 export async function pdfTicket({ venta, cfg, credito }) {
   const items = venta.venta_detalle;
-  const alto = 99 + items.length * 9 + (credito ? 22 : 0);
+  const alto = 111 + items.length * 9 + (credito ? 22 : 0);
   const doc = new jsPDF({ unit: 'mm', format: [80, alto] });
   const x = 5, w = 70; let y = 5;
   doc.addImage(await logo('logo-ticket.png'), 'PNG', 15, y, 50, 27); y += 31;
   doc.setFontSize(8);
   [cfg.direccion, cfg.telefono && 'Tel. ' + cfg.telefono, cfg.rnc && 'RNC ' + cfg.rnc].filter(Boolean)
     .forEach((t) => { doc.text(t, 40, y, { align: 'center' }); y += 4; });
+  // Condición de la venta, bien visible: CONTADO o CRÉDITO.
+  y += 1; doc.setLineWidth(0.6); doc.rect(x, y, w, 9);
+  doc.setFont(undefined, 'bold'); doc.setFontSize(13);
+  doc.text(condicion(venta), 40, y + 6.3, { align: 'center' });
+  doc.setFont(undefined, 'normal'); doc.setFontSize(8); doc.setLineWidth(0.2); y += 13;
   doc.text(`Ticket #${venta.numero}   ${fecha(venta.fecha)}`, x, y); y += 4;
   if (venta.ncf) { doc.text('NCF: ' + venta.ncf, x, y); y += 4; }
   if (venta.clientes) { doc.text('Cliente: ' + venta.clientes.nombre, x, y); y += 4; }
@@ -74,12 +81,18 @@ export async function pdfFactura({ venta, cfg, credito }) {
   let y = 15;
   doc.addImage(await logo('logo-blanco.jpg'), 'JPEG', 15, y, 60, 33);
   doc.setFontSize(18); doc.setTextColor(31, 81, 48); doc.text('FACTURA', 200, y + 8, { align: 'right' });
-  doc.setFontSize(10); doc.setTextColor(35, 48, 31);
-  doc.text(`No. ${String(venta.numero).padStart(6, '0')}`, 200, y + 15, { align: 'right' });
-  doc.text(fecha(venta.fecha), 200, y + 20, { align: 'right' });
-  if (venta.ncf) doc.text('NCF: ' + venta.ncf, 200, y + 25, { align: 'right' });
-  if (venta.perfiles) doc.text('Atendido por: ' + venta.perfiles.nombre, 200, y + (venta.ncf ? 30 : 25), { align: 'right' });
-  y = 55;
+  // Condición de la venta, bien visible: CONTADO (verde) o CRÉDITO (terracota).
+  const cond = condicion(venta);
+  if (venta.tipo_pago === 'credito') doc.setFillColor(201, 80, 47); else doc.setFillColor(31, 81, 48);
+  doc.roundedRect(150, y + 11, 50, 9, 1.5, 1.5, 'F');
+  doc.setFontSize(13); doc.setFont(undefined, 'bold'); doc.setTextColor(255);
+  doc.text(cond, 175, y + 17.6, { align: 'center' });
+  doc.setFont(undefined, 'normal'); doc.setFontSize(10); doc.setTextColor(35, 48, 31);
+  doc.text(`No. ${String(venta.numero).padStart(6, '0')}`, 200, y + 25, { align: 'right' });
+  doc.text(fecha(venta.fecha), 200, y + 30, { align: 'right' });
+  if (venta.ncf) doc.text('NCF: ' + venta.ncf, 200, y + 35, { align: 'right' });
+  if (venta.perfiles) doc.text('Atendido por: ' + venta.perfiles.nombre, 200, y + (venta.ncf ? 40 : 35), { align: 'right' });
+  y = venta.ncf ? 62 : 57;
   [cfg.direccion, cfg.telefono && 'Tel. ' + cfg.telefono, cfg.rnc && 'RNC ' + cfg.rnc].filter(Boolean)
     .forEach((t) => { doc.text(t, 15, y); y += 5; });
   if (venta.clientes) {
