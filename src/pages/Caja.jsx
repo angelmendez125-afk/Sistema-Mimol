@@ -1,26 +1,46 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase, RD, q } from '../supabase.js';
-import { imprimir, compartir, descargar } from '../comprobante.js';
+import { imprimir, compartir, descargar, compartirCotizacion, descargarCotizacion } from '../comprobante.js';
+import { useSesion } from '../App.jsx';
+
+const numPend = (x) => (x.tipo === 'cotizacion' ? 'C-' : 'E-') + String(x.numero).padStart(5, '0');
+const leer = (k) => { try { return JSON.parse(localStorage.getItem(k)) || null; } catch { return null; } };
 
 export default function Caja() {
+  // La venta en pantalla se guarda en este equipo hasta cobrarla, cotizarla, guardarla o cerrarla.
+  const { session } = useSesion();
+  const claveBorrador = 'mimol-venta-actual-' + session.user.id;
+  const [borrador] = useState(() => leer(claveBorrador) || {});
   const [productos, setProductos] = useState([]);
   const [categorias, setCategorias] = useState([]);
   const [clientes, setClientes] = useState([]);
   const [busca, setBusca] = useState('');
   const [cat, setCat] = useState('');
-  const [carrito, setCarrito] = useState([]);
+  const [carrito, setCarrito] = useState(borrador.carrito || []);
   const listaVenta = useRef(), cantidadAntes = useRef(0);
   // Al agregar un producto nuevo, la lista de la venta baja hasta él.
   useEffect(() => {
     if (carrito.length > cantidadAntes.current && listaVenta.current) listaVenta.current.scrollTop = listaVenta.current.scrollHeight;
     cantidadAntes.current = carrito.length;
   }, [carrito.length]);
-  const [cliente, setCliente] = useState('');
-  const [pago, setPago] = useState('efectivo');
-  const [tipoPrecio, setTipoPrecio] = useState('consumidor');
-  const [descuento, setDescuento] = useState(0);
-  const [recibido, setRecibido] = useState('');
-  const [abono, setAbono] = useState({ monto: '', tipo_pago: 'efectivo' });
+  const [cliente, setCliente] = useState(borrador.cliente || '');
+  const [pago, setPago] = useState(borrador.pago || 'efectivo');
+  const [tipoPrecio, setTipoPrecio] = useState(borrador.tipoPrecio || 'consumidor');
+  const [descuento, setDescuento] = useState(borrador.descuento || 0);
+  const [recibido, setRecibido] = useState(borrador.recibido || '');
+  const [abono, setAbono] = useState(borrador.abono || { monto: '', tipo_pago: 'efectivo' });
+  const [pendiente, setPendiente] = useState(borrador.pendiente || null); // cotización o venta en espera retomada
+  const [pendientes, setPendientes] = useState([]);
+  const [aviso, setAviso] = useState(null); // cotización o espera recién guardada
+  const [confirmarCerrar, setConfirmarCerrar] = useState(false);
+  const [descartando, setDescartando] = useState(null);
+  const dlgPend = useRef();
+  useEffect(() => {
+    try {
+      if (carrito.length || pendiente) localStorage.setItem(claveBorrador, JSON.stringify({ carrito, cliente, pago, tipoPrecio, descuento, recibido, abono, pendiente }));
+      else localStorage.removeItem(claveBorrador);
+    } catch { /* sin almacenamiento local: la venta solo vive en esta pantalla */ }
+  }, [carrito, cliente, pago, tipoPrecio, descuento, recibido, abono, pendiente, claveBorrador]);
   const [error, setError] = useState('');
   const [guardando, setGuardando] = useState(false);
   const [ultima, setUltima] = useState(null);
@@ -39,8 +59,15 @@ export default function Caja() {
       q(supabase.from('saldos_clientes').select('cliente_id, nombre, telefono, limite_credito, saldo, descuento_pct, tipo_precio').order('nombre')),
     ]);
     setProductos(p); setCategorias(c); setClientes(cl);
+    // Existencia al día para los productos de la venta guardada.
+    setCarrito((v) => v.map((x) => { const y = p.find((z) => z.id === x.id); return y ? { ...x, existencia: Number(y.existencia) } : x; }));
   }
-  useEffect(() => { cargar().catch((e) => setError(e.message)); }, []);
+  async function cargarPendientes() {
+    setPendientes(await q(supabase.from('ventas_pendientes')
+      .select('id, numero, tipo, fecha, actualizada, total, items, cliente_id, tipo_precio, descuento, clientes(nombre), perfiles(nombre)')
+      .eq('estado', 'abierta').order('actualizada', { ascending: false })));
+  }
+  useEffect(() => { cargar().catch((e) => setError(e.message)); cargarPendientes().catch(() => {}); }, []);
 
   const lista = useMemo(() => {
     const t = busca.trim().toLowerCase();
@@ -52,7 +79,7 @@ export default function Caja() {
   const precioDe = (p, tipo = tipoPrecio) => Number(tipo === 'vendedor' ? p.precio_vendedor : p.precio_venta_consumidor);
 
   function agregar(p) {
-    setUltima(null);
+    setUltima(null); setAviso(null);
     setCarrito((c) => {
       const i = c.findIndex((x) => x.id === p.id);
       if (i >= 0) return c.map((x, j) => (j === i ? { ...x, cantidad: x.cantidad + 1 } : x));
@@ -86,6 +113,47 @@ export default function Caja() {
   const excedeCredito = pago === 'credito' && clienteSel && Number(clienteSel.limite_credito) > 0 &&
     Number(clienteSel.saldo) + total - Number(abono.monto || 0) > Number(clienteSel.limite_credito);
 
+  function limpiar() {
+    setCarrito([]); setDescuento(0); setRecibido(''); setAbono({ monto: '', tipo_pago: 'efectivo' }); setPago('efectivo');
+    setCliente(''); setTipoPrecio('consumidor'); setPendiente(null); setConfirmarCerrar(false); setError('');
+  }
+
+  // Guarda la venta en pantalla como cotización o en espera (no toca inventario).
+  async function guardarPendiente(tipo) {
+    setError(''); setGuardando(true);
+    try {
+      const datos = {
+        tipo, cliente_id: cliente || null, tipo_precio: tipoPrecio, descuento: Number(descuento || 0), total,
+        items: carrito.map((x) => ({ producto_id: x.id, nombre: x.nombre, cantidad: x.cantidad, precio: x.precio, descuento: descLinea(x) })),
+        actualizada: new Date().toISOString(),
+      };
+      const fila = await q(pendiente
+        ? supabase.from('ventas_pendientes').update(datos).eq('id', pendiente.id).select().single()
+        : supabase.from('ventas_pendientes').insert(datos).select().single());
+      setUltima(null); setAviso(fila); limpiar(); cargarPendientes();
+    } catch (e) { setError(e.message); }
+    setGuardando(false);
+  }
+
+  function retomar(pd) {
+    if (carrito.length) return setError('Primero guarda, cotiza o cierra la venta que tienes en pantalla.');
+    setCarrito(pd.items.map((it) => {
+      const p = productos.find((z) => z.id === it.producto_id);
+      return { id: it.producto_id, nombre: it.nombre, precio: Number(it.precio), cantidad: Number(it.cantidad), existencia: p ? Number(p.existencia) : 0 };
+    }));
+    setCliente(pd.cliente_id || ''); setTipoPrecio(pd.tipo_precio); setDescuento(Number(pd.descuento) || 0);
+    setPago('efectivo'); setRecibido(''); setPendiente({ id: pd.id, tipo: pd.tipo, numero: pd.numero });
+    setUltima(null); setAviso(null); setError(''); dlgPend.current.close();
+  }
+
+  async function descartar(pd) {
+    try {
+      await q(supabase.from('ventas_pendientes').update({ estado: 'descartada' }).eq('id', pd.id));
+      if (pendiente?.id === pd.id) setPendiente(null);
+      setDescartando(null); cargarPendientes();
+    } catch (e) { setError(e.message); }
+  }
+
   async function cobrar() {
     setError('');
     if (pago === 'credito' && !cliente) return setError('Para vender a crédito elige un cliente.');
@@ -99,9 +167,12 @@ export default function Caja() {
       if (pago === 'credito' && Number(abono.monto) > 0) {
         await q(supabase.from('abonos').insert({ cliente_id: cliente, venta_id: venta.id, monto: Math.min(Number(abono.monto), Number(venta.total)), tipo_pago: abono.tipo_pago, notas: 'Abono inicial' }));
       }
-      setUltima(venta);
-      setCarrito([]); setDescuento(0); setRecibido(''); setAbono({ monto: '', tipo_pago: 'efectivo' }); setPago('efectivo'); setCliente(''); setTipoPrecio('consumidor');
-      cargar();
+      if (pendiente) {
+        await q(supabase.from('ventas_pendientes').update({ estado: 'facturada', venta_id: venta.id, actualizada: new Date().toISOString() }).eq('id', pendiente.id));
+      }
+      setUltima(venta); setAviso(null);
+      limpiar();
+      cargar(); cargarPendientes();
     } catch (e) { setError(e.message); }
     setGuardando(false);
   }
@@ -121,6 +192,9 @@ export default function Caja() {
           <span className={'etiqueta' + (tipoPrecio === 'vendedor' ? ' aviso' : '')} style={{ flex: 0, whiteSpace: 'nowrap', fontSize: '.85rem', padding: '6px 10px' }}>
             Precios de {tipoPrecio === 'vendedor' ? 'vendedor' : 'consumidor'}{pctCliente > 0 ? ` · ${pctCliente}% desc.` : ''}
           </span>
+          <button type="button" className="sec" style={{ flex: 0, whiteSpace: 'nowrap' }}
+            onClick={() => { setError(''); setDescartando(null); cargarPendientes().catch((e) => setError(e.message)); dlgPend.current.showModal(); }}>
+            Pendientes{pendientes.length ? ` (${pendientes.length})` : ''}</button>
         </div>
         <div className="fila" style={{ marginBottom: 12 }}>
           <input placeholder="Buscar producto o escanear código…" value={busca} onChange={(e) => setBusca(e.target.value)} autoFocus
@@ -166,7 +240,23 @@ export default function Caja() {
             </div>
           </div>
         )}
-        {!carrito.length && !ultima && <p style={{ color: 'var(--gris)' }}>Toca un producto para agregarlo.</p>}
+        {aviso && (
+          <div className="tarjeta" style={{ background: aviso.tipo === 'cotizacion' ? '#eef3fb' : '#f9eeda' }}>
+            <b>{aviso.tipo === 'cotizacion' ? 'Cotización' : 'Venta en espera'} {numPend(aviso)} guardada · {RD(aviso.total)}</b>
+            {aviso.tipo === 'cotizacion'
+              ? <div className="fila" style={{ marginTop: 8 }}>
+                  <button className="mini" onClick={() => accion(() => compartirCotizacion(aviso.id))}>Compartir</button>
+                  <button className="mini sec" onClick={() => accion(() => descargarCotizacion(aviso.id))}>Cotización PDF</button>
+                </div>
+              : <p style={{ margin: '6px 0 0' }}>La encuentras en <b>Pendientes</b> para retomarla y cobrarla.</p>}
+          </div>
+        )}
+        {pendiente && (
+          <div className="etiqueta aviso" style={{ borderRadius: 8, padding: '6px 10px' }}>
+            Retomaste {pendiente.tipo === 'cotizacion' ? 'la cotización' : 'la venta en espera'} {numPend(pendiente)}. Al cobrar quedará facturada.
+          </div>
+        )}
+        {!carrito.length && !ultima && !aviso && <p style={{ color: 'var(--gris)' }}>Toca un producto para agregarlo.</p>}
         {!!carrito.length && <div className="venta-lista" ref={listaVenta}>
           {carrito.map((x) => (
             <div key={x.id} className="venta-item">
@@ -215,11 +305,57 @@ export default function Caja() {
               <span>Total <small style={{ color: 'var(--gris)' }}>· {carrito.length} prod. · {carrito.reduce((s, x) => s + Number(x.cantidad), 0)} u.</small></span><span className="total">{RD(total)}</span>
             </div>
             {error && <div className="error">{error}</div>}
+            {confirmarCerrar
+              ? <div className="fila venta-acciones" style={{ alignItems: 'center' }}>
+                  <span>¿Cerrar esta venta sin guardarla?{pendiente ? ` ${numPend(pendiente)} seguirá en Pendientes.` : ''}</span>
+                  <button className="mini peligro" onClick={limpiar}>Sí, cerrar</button>
+                  <button className="mini sec" onClick={() => setConfirmarCerrar(false)}>No</button>
+                </div>
+              : <div className="venta-acciones">
+                  <button className="sec" disabled={guardando} onClick={() => guardarPendiente('cotizacion')} title="Guarda la venta como cotización para compartirla o facturarla después">Cotizar</button>
+                  <button className="sec" disabled={guardando} onClick={() => guardarPendiente('espera')} title="Guarda la venta para atender a otro cliente y retomarla después">Guardar</button>
+                  <button className="sec" disabled={guardando} onClick={() => setConfirmarCerrar(true)} title="Cierra la venta sin guardarla">Cerrar</button>
+                </div>}
             <button onClick={cobrar} disabled={guardando}>{guardando ? 'Guardando…' : 'Cobrar'}</button>
           </div>
         )}
         {error && !carrito.length && <div className="error">{error}</div>}
       </aside>
+
+      <dialog ref={dlgPend} className="ancho">
+        <div style={{ display: 'grid', gap: 10 }}>
+          <div className="fila" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+            <h2 style={{ margin: 0 }}>Pendientes</h2>
+            <button className="mini sec" style={{ flex: 0 }} onClick={() => dlgPend.current.close()}>Cerrar</button>
+          </div>
+          <small>Cotizaciones y ventas guardadas. No afectan el inventario hasta que se cobran.</small>
+          {error && <div className="error">{error}</div>}
+          <div className="tabla" style={{ maxHeight: '60vh', overflowY: 'auto' }}>
+            <table>
+              <thead><tr><th>No.</th><th>Fecha</th><th>Cliente</th><th>Productos</th><th className="num">Total</th><th></th></tr></thead>
+              <tbody>{pendientes.map((pd) => (
+                <tr key={pd.id}>
+                  <td><span className={'etiqueta' + (pd.tipo === 'espera' ? ' aviso' : '')}>{pd.tipo === 'cotizacion' ? 'Cotización' : 'En espera'}</span><br /><small>{numPend(pd)}</small></td>
+                  <td><small>{new Date(pd.actualizada).toLocaleString('es-DO', { dateStyle: 'short', timeStyle: 'short' })}<br />{pd.perfiles?.nombre}</small></td>
+                  <td>{pd.clientes?.nombre || 'Consumidor final'}</td>
+                  <td><small>{pd.items.map((it) => `${Number(it.cantidad)} ${it.nombre}`).join(', ')}</small></td>
+                  <td className="num">{RD(pd.total)}</td>
+                  <td>{descartando === pd.id
+                    ? <div style={{ display: 'grid', gap: 4 }}><small>¿Descartar?</small>
+                        <button className="mini peligro" onClick={() => descartar(pd)}>Sí</button>
+                        <button className="mini sec" onClick={() => setDescartando(null)}>No</button></div>
+                    : <div style={{ display: 'grid', gap: 4 }}>
+                        <button className="mini" onClick={() => retomar(pd)}>{pd.tipo === 'cotizacion' ? 'Facturar' : 'Retomar'}</button>
+                        {pd.tipo === 'cotizacion' && <button className="mini sec" onClick={() => accion(() => compartirCotizacion(pd.id))}>Compartir</button>}
+                        {pd.tipo === 'cotizacion' && <button className="mini sec" onClick={() => accion(() => descargarCotizacion(pd.id))}>PDF</button>}
+                        <button className="mini sec" onClick={() => setDescartando(pd.id)}>Descartar</button>
+                      </div>}</td>
+                </tr>))}
+                {!pendientes.length && <tr><td colSpan="6">No hay cotizaciones ni ventas guardadas.</td></tr>}</tbody>
+            </table>
+          </div>
+        </div>
+      </dialog>
     </div>
   );
 }
