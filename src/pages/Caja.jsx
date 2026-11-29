@@ -250,8 +250,9 @@ export default function Caja() {
             Pendientes{pendientes.length ? ` (${pendientes.length})` : ''}<kbd className="tecla">F7</kbd></button>
           <button type="button" className="sec ayuda-teclas" title="Atajos de teclado (F1)" onClick={() => dlgAyuda.current.showModal()}>⌨<kbd className="tecla">F1</kbd></button>
         </div>
-        <div className="fila" style={{ marginBottom: 12 }}>
-          <Busqueda id="caja-buscar" placeholder="Buscar producto o escanear código… (F2)" value={busca} onChange={setBusca} autoFocus
+        <div className="fila caja-buscador" style={{ marginBottom: 12 }}>
+          <Busqueda id="caja-buscar" placeholder="Buscar producto o escanear código… (F2)" value={busca} autoFocus
+            onChange={(v) => { setBusca(v); if (window.scrollY > 0 && window.matchMedia('(max-width: 860px)').matches) window.scrollTo({ top: 0 }); }}
             onKeyDown={(e) => { if (e.key === 'Enter' && lista.length === 1) { agregar(lista[0]); setBusca(''); } }} />
           <select value={cat} onChange={(e) => setCat(e.target.value)} style={{ maxWidth: 220 }}>
             <option value="">Todas las categorías</option>
@@ -275,6 +276,13 @@ export default function Caja() {
         <a href="#venta-actual" className="ir-venta" onClick={(e) => { e.preventDefault(); document.getElementById('venta-actual').scrollIntoView({ behavior: 'smooth' }); }}>
           Ver venta · {carrito.reduce((s, x) => s + x.cantidad, 0)} art. · {RD(total)}
         </a>
+      )}
+      {!!carrito.length && ventaVisible && (
+        <a href="#caja-buscar" className="ir-venta ir-buscar" onClick={(e) => {
+          e.preventDefault();
+          const el = document.getElementById('caja-buscar');
+          window.scrollTo({ top: 0 }); el.focus(); el.select();
+        }}>🔍 Seguir agregando productos</a>
       )}
       <aside id="venta-actual" className="tarjeta venta">
         <div className="fila" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
@@ -376,7 +384,8 @@ export default function Caja() {
       <dialog ref={dlgCobro} className="cobro" onClose={() => setErrorCobro('')}>
         <form method="dialog" style={{ display: 'grid', gap: 12 }} onSubmit={(e) => { e.preventDefault(); if (!guardando) cobrar(); }}>
           <h2 style={{ margin: 0 }}>Cobrar</h2>
-          <div className="cobro-total"><span>Total a pagar{clienteSel ? ` · ${clienteSel.nombre}` : ''}</span><b>{RD(total)}</b></div>
+          <div className="cobro-cliente"><span>Cliente</span><b>{clienteSel ? clienteSel.nombre : 'Consumidor final'}</b></div>
+          <div className="cobro-total"><span>Total a pagar</span><b>{RD(total)}</b></div>
           <label>Forma de pago
             <select value={pago} onChange={(e) => { setPago(e.target.value); setErrorCobro(''); }}>
               <option value="efectivo">Efectivo</option><option value="tarjeta">Tarjeta</option>

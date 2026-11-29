@@ -20,6 +20,13 @@ export default function App() {
   const dlgClave = useRef();
   const ubicacion = useLocation();
   useEffect(() => setMasAbierto(false), [ubicacion.pathname]);
+  // Alto de la barra superior (fija), para que otros elementos fijos se acomoden debajo.
+  const barra = useRef();
+  useEffect(() => {
+    const el = barra.current; if (!el || !window.ResizeObserver) return;
+    const ro = new ResizeObserver(() => document.documentElement.style.setProperty('--alto-barra', el.offsetHeight + 'px'));
+    ro.observe(el); return () => ro.disconnect();
+  });
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
@@ -44,7 +51,7 @@ export default function App() {
 
   return (
     <Sesion.Provider value={{ session, perfil, admin }}>
-      <header className="barra">
+      <header className="barra" ref={barra}>
         <img src={import.meta.env.BASE_URL + "logo-marca.jpg"} alt="Mimol" className="logo" />
         <nav>{links.map(([to, t]) => <NavLink key={to} to={to} end>{t}</NavLink>)}</nav>
         <div className="quien">
