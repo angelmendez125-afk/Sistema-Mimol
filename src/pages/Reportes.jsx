@@ -38,9 +38,9 @@ export default function Reportes() {
       {error && <p className="error">{error}</p>}
       {r && <>
         <div className="rejilla" style={{ marginBottom: 16 }}>
-          <div className="kpi"><span>Ventas</span><b>{RD(tot.ventas - r.descuentos_generales)}</b></div>
+          <div className="kpi"><span>Ventas</span><b>{RD(tot.ventas)}</b></div>
           <div className="kpi"><span>Costo de lo vendido</span><b>{RD(tot.costo)}</b></div>
-          <div className="kpi"><span>Ganancia</span><b>{RD(tot.ganancia - r.descuentos_generales)}</b></div>
+          <div className="kpi"><span>Ganancia</span><b>{RD(tot.ganancia)}</b></div>
           <div className="kpi"><span>Por cobrar (todos los clientes)</span><b>{RD(r.por_cobrar)}</b></div>
         </div>
 
@@ -53,7 +53,7 @@ export default function Reportes() {
                 <td className="num"><b>{RD(s.ganancia)}</b></td><td className="num">{margen(s.ganancia, s.ventas)}</td>
                 <td className="num">{RD(s.ventas_credito)}</td><td className="num">{RD(s.inversion)}</td></tr>))}</tbody>
           </table>
-          <small>Incluye lo propio de cada socia más su 50% de moda. Los descuentos aplicados al total de la venta ({RD(r.descuentos_generales)}) no se reparten aquí.</small>
+          <small>Incluye lo propio de cada socia más su 50% de moda. Los descuentos aplicados al total de la venta ({RD(r.descuentos_generales)}) ya están repartidos en proporción a lo que cada producto aportó a la venta.</small>
         </div>
 
         <div className="tarjeta tabla">
