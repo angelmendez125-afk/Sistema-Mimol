@@ -38,6 +38,11 @@ export default function Ajustes() {
     await q(supabase.from('perfiles').update({ [campo]: valor }).eq('id', u.id)); await cargar(); ok('Usuario actualizado.');
   });
 
+  const guardarRecargo = (c, v) => run(async () => {
+    await q(supabase.from('categorias').update({ recargo_consumidor: v }).eq('id', c.id)); await cargar();
+    ok(v ? `${c.nombre}: el precio de consumidor será el de vendedor + ${v}%.` : `${c.nombre}: un solo precio.`);
+  });
+
   const suma = Object.values(nuevaCat.reparto).reduce((s, v) => s + Number(v || 0), 0);
   const crearCategoria = (e) => { e.preventDefault(); run(async () => {
     if (suma !== 100) throw new Error('El reparto entre socias debe sumar 100%.');
@@ -67,6 +72,8 @@ export default function Ajustes() {
           <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" style={{ width: 'auto' }} checked={cfg.itbis_activo} onChange={(e) => setCfg({ ...cfg, itbis_activo: e.target.checked })} />Cobrar ITBIS (activar al registrarse en la DGII)</label>
           <label>Tasa ITBIS %<input type="number" value={cfg.tasa_itbis} onChange={(e) => setCfg({ ...cfg, tasa_itbis: e.target.value })} /></label>
         </div>
+        <label>Redondear precio de consumidor hacia arriba a múltiplos de RD$
+          <input type="number" min="1" step="1" value={cfg.redondeo_precio} onChange={(e) => setCfg({ ...cfg, redondeo_precio: e.target.value })} style={{ maxWidth: 120 }} /></label>
         <button style={{ justifySelf: 'start' }}>Guardar</button>
       </form>
 
@@ -92,10 +99,14 @@ export default function Ajustes() {
       <div className="tarjeta tabla">
         <h2>Categorías y reparto</h2>
         <table>
-          <thead><tr><th>Categoría</th><th>Líneas</th><th>Reparto</th></tr></thead>
+          <thead><tr><th>Categoría</th><th>Líneas</th><th>Reparto</th><th>Precio consumidor = vendedor +</th></tr></thead>
           <tbody>{categorias.map((c) => (
             <tr key={c.id}><td>{c.nombre}</td><td>{c.lineas.map((l) => l.nombre).join(', ') || '—'}</td>
-              <td>{c.categoria_reparto.map((r) => `${r.socias.nombre} ${+r.porcentaje}%`).join(' · ')}</td></tr>))}</tbody>
+              <td>{c.categoria_reparto.map((r) => `${r.socias.nombre} ${+r.porcentaje}%`).join(' · ')}</td>
+              <td><div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                <input type="number" min="0" step="0.5" style={{ maxWidth: 90 }} defaultValue={c.recargo_consumidor ?? ''} placeholder="Un solo precio"
+                  onBlur={(e) => { const v = e.target.value === '' ? null : Number(e.target.value);
+                    if (v !== (c.recargo_consumidor === null ? null : Number(c.recargo_consumidor))) guardarRecargo(c, v); }} />%</div></td></tr>))}</tbody>
         </table>
         <form className="fila" onSubmit={crearCategoria} style={{ marginTop: 12 }}>
           <label>Nueva categoría<input required value={nuevaCat.nombre} onChange={(e) => setNuevaCat({ ...nuevaCat, nombre: e.target.value })} /></label>

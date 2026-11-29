@@ -11,17 +11,25 @@ export default function Caja() {
   const [carrito, setCarrito] = useState([]);
   const [cliente, setCliente] = useState('');
   const [pago, setPago] = useState('efectivo');
+  const [tipoPrecio, setTipoPrecio] = useState('consumidor');
   const [descuento, setDescuento] = useState(0);
   const [recibido, setRecibido] = useState('');
   const [error, setError] = useState('');
   const [guardando, setGuardando] = useState(false);
   const [ultima, setUltima] = useState(null);
+  const [ventaVisible, setVentaVisible] = useState(false);
+  useEffect(() => {
+    const el = document.getElementById('venta-actual');
+    if (!el || !window.IntersectionObserver) return;
+    const io = new IntersectionObserver(([e]) => setVentaVisible(e.isIntersecting), { threshold: 0.15 });
+    io.observe(el); return () => io.disconnect();
+  }, []);
 
   async function cargar() {
     const [p, c, cl] = await Promise.all([
-      q(supabase.from('productos').select('id, codigo, nombre, precio, existencia, categoria_id, lineas(nombre)').eq('activo', true).order('nombre')),
+      q(supabase.from('productos_precios').select('id, codigo, nombre, precio_vendedor, precio_venta_consumidor, tiene_dos_precios, existencia, categoria_id, lineas(nombre)').eq('activo', true).order('nombre')),
       q(supabase.from('categorias').select('id, nombre').eq('activa', true).order('nombre')),
-      q(supabase.from('saldos_clientes').select('cliente_id, nombre, telefono, limite_credito, saldo').order('nombre')),
+      q(supabase.from('saldos_clientes').select('cliente_id, nombre, telefono, limite_credito, saldo, descuento_pct, tipo_precio').order('nombre')),
     ]);
     setProductos(p); setCategorias(c); setClientes(cl);
   }
@@ -34,19 +42,38 @@ export default function Caja() {
       .slice(0, 60);
   }, [productos, busca, cat]);
 
+  const precioDe = (p, tipo = tipoPrecio) => Number(tipo === 'vendedor' ? p.precio_vendedor : p.precio_venta_consumidor);
+
   function agregar(p) {
     setUltima(null);
     setCarrito((c) => {
       const i = c.findIndex((x) => x.id === p.id);
       if (i >= 0) return c.map((x, j) => (j === i ? { ...x, cantidad: x.cantidad + 1 } : x));
-      return [...c, { id: p.id, nombre: p.nombre, precio: Number(p.precio), cantidad: 1, existencia: Number(p.existencia) }];
+      return [...c, { id: p.id, nombre: p.nombre, precio: precioDe(p), cantidad: 1, existencia: Number(p.existencia) }];
     });
+  }
+
+  // Cambiar el tipo de precio recalcula los precios del carrito.
+  function cambiarTipoPrecio(tipo) {
+    setTipoPrecio(tipo);
+    setCarrito((c) => c.map((x) => { const p = productos.find((y) => y.id === x.id); return p ? { ...x, precio: precioDe(p, tipo) } : x; }));
+  }
+
+  // Al elegir cliente se aplica su tipo de precio; su descuento se calcula en cada línea.
+  function elegirCliente(id) {
+    setCliente(id);
+    const c = clientes.find((x) => x.cliente_id === id);
+    cambiarTipoPrecio(c ? c.tipo_precio : 'consumidor');
   }
   const cambiar = (id, campo, v) => setCarrito((c) => c.map((x) => (x.id === id ? { ...x, [campo]: Number(v) } : x)).filter((x) => x.cantidad > 0));
 
-  const subtotal = carrito.reduce((s, x) => s + x.cantidad * x.precio, 0);
-  const total = Math.max(subtotal - Number(descuento || 0), 0);
   const clienteSel = clientes.find((c) => c.cliente_id === cliente);
+  const pctCliente = Number(clienteSel?.descuento_pct || 0);
+  const descLinea = (x) => Math.round(x.cantidad * x.precio * pctCliente) / 100;
+  const bruto = carrito.reduce((s, x) => s + x.cantidad * x.precio, 0);
+  const descClientes = carrito.reduce((s, x) => s + descLinea(x), 0);
+  const subtotal = bruto - descClientes;
+  const total = Math.max(subtotal - Number(descuento || 0), 0);
   const sinStock = carrito.filter((x) => x.cantidad > x.existencia);
   const excedeCredito = pago === 'credito' && clienteSel && Number(clienteSel.limite_credito) > 0 &&
     Number(clienteSel.saldo) + total > Number(clienteSel.limite_credito);
@@ -57,11 +84,11 @@ export default function Caja() {
     setGuardando(true);
     try {
       const venta = await q(supabase.rpc('registrar_venta', {
-        p_items: carrito.map((x) => ({ producto_id: x.id, cantidad: x.cantidad, precio: x.precio })),
-        p_tipo_pago: pago, p_cliente: cliente || null, p_descuento: Number(descuento || 0),
+        p_items: carrito.map((x) => ({ producto_id: x.id, cantidad: x.cantidad, precio: x.precio, descuento: descLinea(x) })),
+        p_tipo_pago: pago, p_cliente: cliente || null, p_descuento: Number(descuento || 0), p_tipo_precio: tipoPrecio,
       }));
       setUltima(venta);
-      setCarrito([]); setDescuento(0); setRecibido(''); setPago('efectivo'); setCliente('');
+      setCarrito([]); setDescuento(0); setRecibido(''); setPago('efectivo'); setCliente(''); setTipoPrecio('consumidor');
       cargar();
     } catch (e) { setError(e.message); }
     setGuardando(false);
@@ -83,16 +110,28 @@ export default function Caja() {
         <div className="rejilla">
           {lista.map((p) => (
             <button key={p.id} className="producto" onClick={() => agregar(p)}>
-              <span>{p.nombre}<small>{p.lineas?.nombre || ''} · Exist. {Number(p.existencia)}</small></span>
-              <b>{RD(p.precio)}</b>
+              <span>{p.nombre}<small>{p.lineas?.nombre || ''} · Exist. {Number(p.existencia)}
+                {p.tiene_dos_precios && <> · {tipoPrecio === 'vendedor' ? 'Consumidor' : 'Vendedor'} {RD(precioDe(p, tipoPrecio === 'vendedor' ? 'consumidor' : 'vendedor'))}</>}</small></span>
+              <b>{RD(precioDe(p))}</b>
             </button>
           ))}
           {!lista.length && <p>No hay productos que coincidan.</p>}
         </div>
       </section>
 
-      <aside className="tarjeta" style={{ alignSelf: 'start', position: 'sticky', top: 80 }}>
-        <h2>Venta actual</h2>
+      {!!carrito.length && !ventaVisible && (
+        <a href="#venta-actual" className="ir-venta" onClick={(e) => { e.preventDefault(); document.getElementById('venta-actual').scrollIntoView({ behavior: 'smooth' }); }}>
+          Ver venta · {carrito.reduce((s, x) => s + x.cantidad, 0)} art. · {RD(total)}
+        </a>
+      )}
+      <aside id="venta-actual" className="tarjeta" style={{ alignSelf: 'start', position: 'sticky', top: 80 }}>
+        <div className="fila" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+          <h2 style={{ margin: 0 }}>Venta actual</h2>
+          <div className="selector" role="group" aria-label="Tipo de precio">
+            <button type="button" className={tipoPrecio === 'consumidor' ? '' : 'sec'} onClick={() => cambiarTipoPrecio('consumidor')}>Consumidor</button>
+            <button type="button" className={tipoPrecio === 'vendedor' ? '' : 'sec'} onClick={() => cambiarTipoPrecio('vendedor')}>Vendedor</button>
+          </div>
+        </div>
         {ultima && (
           <div className="tarjeta" style={{ background: '#e5f4e4' }}>
             <b className="ok">Venta #{ultima.numero} registrada · {RD(ultima.total)}</b>
@@ -107,22 +146,23 @@ export default function Caja() {
         {carrito.map((x) => (
           <div key={x.id} style={{ borderBottom: '1px solid var(--linea)', padding: '8px 0' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span>{x.nombre}</span><b>{RD(x.cantidad * x.precio)}</b>
+              <span>{x.nombre}</span><b>{RD(x.cantidad * x.precio - descLinea(x))}</b>
             </div>
             <div className="fila" style={{ marginTop: 4 }}>
               <label>Cant.<input type="number" min="0" step="1" value={x.cantidad} onChange={(e) => cambiar(x.id, 'cantidad', e.target.value)} /></label>
               <label>Precio<input type="number" min="0" step="0.01" value={x.precio} onChange={(e) => cambiar(x.id, 'precio', e.target.value)} /></label>
               <button className="mini sec" style={{ flex: 0 }} onClick={() => cambiar(x.id, 'cantidad', 0)}>Quitar</button>
             </div>
+            {pctCliente > 0 && <span className="etiqueta">Descuento cliente {pctCliente}%: -{RD(descLinea(x))}</span>}
             {x.cantidad > x.existencia && <span className="etiqueta aviso">Solo hay {x.existencia} en inventario</span>}
           </div>
         ))}
         {!!carrito.length && (
           <div style={{ display: 'grid', gap: 10, marginTop: 12 }}>
             <label>Cliente
-              <select value={cliente} onChange={(e) => setCliente(e.target.value)}>
+              <select value={cliente} onChange={(e) => elegirCliente(e.target.value)}>
                 <option value="">Consumidor final</option>
-                {clientes.map((c) => <option key={c.cliente_id} value={c.cliente_id}>{c.nombre}{Number(c.saldo) > 0 ? ` (debe ${RD(c.saldo)})` : ''}</option>)}
+                {clientes.map((c) => <option key={c.cliente_id} value={c.cliente_id}>{c.nombre}{Number(c.descuento_pct) > 0 ? ` · ${Number(c.descuento_pct)}% desc.` : ''}{c.tipo_precio === 'vendedor' ? ' · vendedor' : ''}{Number(c.saldo) > 0 ? ` (debe ${RD(c.saldo)})` : ''}</option>)}
               </select>
             </label>
             <div className="fila">
@@ -132,7 +172,7 @@ export default function Caja() {
                   <option value="transferencia">Transferencia</option><option value="credito">Crédito</option>
                 </select>
               </label>
-              <label>Descuento<input type="number" min="0" value={descuento} onChange={(e) => setDescuento(e.target.value)} /></label>
+              <label>Descuento adicional<input type="number" min="0" value={descuento} onChange={(e) => setDescuento(e.target.value)} /></label>
             </div>
             {pago === 'efectivo' && (
               <label>Recibido<input type="number" min="0" value={recibido} onChange={(e) => setRecibido(e.target.value)} />
@@ -141,6 +181,8 @@ export default function Caja() {
             )}
             {excedeCredito && <span className="etiqueta alerta">Supera el límite de crédito de {RD(clienteSel.limite_credito)}</span>}
             {!!sinStock.length && <span className="etiqueta aviso">Hay productos sin existencia suficiente; el inventario quedará negativo.</span>}
+            {descClientes > 0 && <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span>Desc. cliente ({pctCliente}%)</span><b style={{ whiteSpace: 'nowrap' }}>-{RD(descClientes)}</b></div>}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span>Total</span><span className="total">{RD(total)}</span>
             </div>
