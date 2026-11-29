@@ -1,0 +1,132 @@
+import { jsPDF } from 'jspdf';
+import { supabase, RD } from './supabase.js';
+
+let logoCache = null;
+async function logo() {
+  if (logoCache) return logoCache;
+  const blob = await (await fetch('/logo-marca.jpg')).blob();
+  logoCache = await new Promise((r) => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); });
+  return logoCache;
+}
+
+export async function cargarVenta(id) {
+  const { data, error } = await supabase
+    .from('ventas')
+    .select('*, clientes(nombre, telefono, correo, documento), venta_detalle(cantidad, precio, descuento, itbis, productos(nombre))')
+    .eq('id', id).single();
+  if (error) throw new Error(error.message);
+  const { data: cfg } = await supabase.from('configuracion').select('*').single();
+  return { venta: data, cfg };
+}
+
+const fecha = (f) => new Date(f).toLocaleString('es-DO', { dateStyle: 'short', timeStyle: 'short' });
+const pago = { efectivo: 'Efectivo', tarjeta: 'Tarjeta', transferencia: 'Transferencia', credito: 'Crédito' };
+
+/** Ticket de 80 mm (impresora térmica). */
+export async function pdfTicket({ venta, cfg }) {
+  const items = venta.venta_detalle;
+  const alto = 95 + items.length * 9;
+  const doc = new jsPDF({ unit: 'mm', format: [80, alto] });
+  const x = 5, w = 70; let y = 5;
+  doc.addImage(await logo(), 'JPEG', 15, y, 50, 27); y += 31;
+  doc.setFontSize(8);
+  [cfg.direccion, cfg.telefono && 'Tel. ' + cfg.telefono, cfg.rnc && 'RNC ' + cfg.rnc].filter(Boolean)
+    .forEach((t) => { doc.text(t, 40, y, { align: 'center' }); y += 4; });
+  doc.text(`Ticket #${venta.numero}   ${fecha(venta.fecha)}`, x, y); y += 4;
+  if (venta.ncf) { doc.text('NCF: ' + venta.ncf, x, y); y += 4; }
+  if (venta.clientes) { doc.text('Cliente: ' + venta.clientes.nombre, x, y); y += 4; }
+  doc.line(x, y, x + w, y); y += 4;
+  items.forEach((d) => {
+    doc.text(doc.splitTextToSize(d.productos.nombre, w)[0], x, y); y += 4;
+    doc.text(`${Number(d.cantidad)} x ${RD(d.precio)}`, x + 2, y);
+    doc.text(RD(d.cantidad * d.precio - d.descuento), x + w, y, { align: 'right' }); y += 5;
+  });
+  doc.line(x, y, x + w, y); y += 5;
+  const fila = (t, v, b) => { doc.setFont(undefined, b ? 'bold' : 'normal'); doc.text(t, x, y); doc.text(v, x + w, y, { align: 'right' }); y += 5; };
+  fila('Subtotal', RD(venta.subtotal));
+  if (Number(venta.descuento)) fila('Descuento', '-' + RD(venta.descuento));
+  if (Number(venta.itbis)) fila('ITBIS', RD(venta.itbis));
+  doc.setFontSize(11); fila('TOTAL', RD(venta.total), true); doc.setFontSize(8);
+  fila('Pago', pago[venta.tipo_pago]);
+  y += 3; doc.setFont(undefined, 'italic');
+  doc.text(cfg.mensaje_ticket || '¡Gracias por su compra!', 40, y, { align: 'center' });
+  return doc;
+}
+
+/** Factura tamaño carta. */
+export async function pdfFactura({ venta, cfg }) {
+  const doc = new jsPDF({ unit: 'mm', format: 'letter' });
+  let y = 15;
+  doc.addImage(await logo(), 'JPEG', 15, y, 60, 33);
+  doc.setFontSize(18); doc.setTextColor(31, 81, 48); doc.text('FACTURA', 200, y + 8, { align: 'right' });
+  doc.setFontSize(10); doc.setTextColor(35, 48, 31);
+  doc.text(`No. ${String(venta.numero).padStart(6, '0')}`, 200, y + 15, { align: 'right' });
+  doc.text(fecha(venta.fecha), 200, y + 20, { align: 'right' });
+  if (venta.ncf) doc.text('NCF: ' + venta.ncf, 200, y + 25, { align: 'right' });
+  y = 55;
+  [cfg.direccion, cfg.telefono && 'Tel. ' + cfg.telefono, cfg.rnc && 'RNC ' + cfg.rnc].filter(Boolean)
+    .forEach((t) => { doc.text(t, 15, y); y += 5; });
+  if (venta.clientes) {
+    y += 3; doc.setFont(undefined, 'bold'); doc.text('Cliente', 15, y); doc.setFont(undefined, 'normal'); y += 5;
+    [venta.clientes.nombre, venta.clientes.documento && 'Cédula/RNC: ' + venta.clientes.documento, venta.clientes.telefono]
+      .filter(Boolean).forEach((t) => { doc.text(t, 15, y); y += 5; });
+  }
+  y += 5;
+  doc.setFillColor(31, 81, 48); doc.rect(15, y - 5, 185, 8, 'F'); doc.setTextColor(255);
+  doc.text('Descripción', 18, y); doc.text('Cant.', 125, y, { align: 'right' });
+  doc.text('Precio', 160, y, { align: 'right' }); doc.text('Importe', 197, y, { align: 'right' });
+  doc.setTextColor(35, 48, 31); y += 9;
+  venta.venta_detalle.forEach((d) => {
+    doc.text(doc.splitTextToSize(d.productos.nombre, 95)[0], 18, y);
+    doc.text(String(Number(d.cantidad)), 125, y, { align: 'right' });
+    doc.text(RD(d.precio), 160, y, { align: 'right' });
+    doc.text(RD(d.cantidad * d.precio - d.descuento), 197, y, { align: 'right' });
+    y += 7;
+    if (y > 240) { doc.addPage(); y = 20; }
+  });
+  doc.setDrawColor(201, 80, 47); doc.line(120, y, 200, y); y += 7;
+  const fila = (t, v, b) => { doc.setFont(undefined, b ? 'bold' : 'normal'); doc.text(t, 160, y, { align: 'right' }); doc.text(v, 197, y, { align: 'right' }); y += 6; };
+  fila('Subtotal', RD(venta.subtotal));
+  if (Number(venta.descuento)) fila('Descuento', '-' + RD(venta.descuento));
+  fila('ITBIS', RD(venta.itbis));
+  doc.setFontSize(12); fila('TOTAL', RD(venta.total), true); doc.setFontSize(10);
+  fila('Forma de pago', pago[venta.tipo_pago]);
+  doc.setFont(undefined, 'italic'); doc.setTextColor(107, 111, 102);
+  doc.text(cfg.mensaje_ticket || '', 107, 265, { align: 'center' });
+  return doc;
+}
+
+export async function generar(id, tipo = 'ticket') {
+  const datos = await cargarVenta(id);
+  const doc = tipo === 'factura' ? await pdfFactura(datos) : await pdfTicket(datos);
+  const nombre = `${tipo === 'factura' ? 'Factura' : 'Ticket'}-Mimol-${datos.venta.numero}.pdf`;
+  return { doc, nombre, datos };
+}
+
+export async function imprimir(id, tipo) {
+  const { doc } = await generar(id, tipo);
+  doc.autoPrint();
+  window.open(doc.output('bloburl'), '_blank');
+}
+
+export async function descargar(id, tipo) {
+  const { doc, nombre } = await generar(id, tipo);
+  doc.save(nombre);
+}
+
+/** Comparte el PDF con el menú del dispositivo (WhatsApp, correo, etc.). */
+export async function compartir(id, tipo) {
+  const { doc, nombre, datos } = await generar(id, tipo);
+  const archivo = new File([doc.output('blob')], nombre, { type: 'application/pdf' });
+  const texto = `Hola${datos.venta.clientes ? ' ' + datos.venta.clientes.nombre : ''}, gracias por tu compra en Mimol. Total: ${RD(datos.venta.total)}.`;
+  if (navigator.canShare && navigator.canShare({ files: [archivo] })) {
+    await navigator.share({ files: [archivo], title: nombre, text: texto });
+    return 'compartido';
+  }
+  // Computadora sin menú de compartir: descarga el PDF y abre WhatsApp con el mensaje.
+  doc.save(nombre);
+  const tel = (datos.venta.clientes?.telefono || '').replace(/\D/g, '');
+  const num = tel.length === 10 ? '1' + tel : tel;
+  window.open(`https://wa.me/${num}?text=${encodeURIComponent(texto + ' Te envío el comprobante adjunto.')}`, '_blank');
+  return 'descargado';
+}

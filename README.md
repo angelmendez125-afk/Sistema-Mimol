@@ -1,14 +1,39 @@
 # Mimol · Sistema de facturación
 
-Aplicación web (computadora y celular) para caja, inventario, clientes, crédito y reportes de la tienda Mimol.
+Aplicación web instalable (computadora y celular) para la tienda **Mimol · Salud Natural y Más**:
+caja, inventario, compras, clientes con crédito, comprobantes en PDF para imprimir o compartir por WhatsApp,
+y reportes de ganancia por categoría y por socia.
 
-## Estado
+## Pantallas
 
-- `supabase/migrations/0001_esquema_inicial.sql`: base de datos completa (socias, categorías con reparto, líneas, productos, clientes, ventas con reparto de ganancia por socia, abonos, compras, movimientos de inventario, campos para NCF/e-CF, ITBIS configurable, roles administradora/cajera con seguridad por filas).
-- `supabase/seed.sql`: Raquel y Ana Pérez, las 4 categorías, líneas Criollos/Extranjeros y los 116 productos de los Excel. La existencia de los criollos queda en 0 porque las unidades del Excel eran de ejemplo.
+| Pantalla | Quién | Qué hace |
+|---|---|---|
+| Caja | Todas | Buscar o escanear productos, cobrar (efectivo, tarjeta, transferencia, crédito), devuelta, imprimir ticket 80 mm, factura PDF, compartir |
+| Ventas | Todas | Historial por fechas, reimprimir, compartir; anular (administradora, devuelve el inventario) |
+| Clientes | Todas | Registro, saldo, abonos, recordatorio por WhatsApp; editar (administradora) |
+| Inventario | Todas | Existencias y alertas de mínimo; crear, editar y ajustar (administradora) |
+| Compras | Administradora | Entrada de mercancía: suma existencia, actualiza costo y registra la inversión por socia |
+| Reportes | Administradora | Ventas, costo y ganancia por categoría y línea; cuadre entre socias; más vendidos; por cobrar |
+| Ajustes | Administradora | Datos del negocio, ITBIS, usuarios y roles, nuevas categorías con su reparto |
 
-Probado en PostgreSQL 16: una venta a crédito de moda + criollos reparte la ganancia 50/50 y 100% correctamente, descuenta inventario y el saldo del cliente refleja los abonos.
+## Reglas del negocio
 
-## Próximo
+- Moda: sociedad 50/50 (ganancia e inversión). Belleza y limpieza: Raquel. Suplementos naturales (criollos y extranjeros): Ana Pérez.
+- Cada venta guarda precio, costo y reparto del momento, así los reportes no cambian si luego se edita un producto.
+- ITBIS desactivado hasta el registro en la DGII; las ventas ya tienen campos para NCF y e-CF.
+- El primer usuario que se registra queda como administradora; los demás se crean desde Ajustes.
 
-Interfaz web (React) para caja, inventario, clientes, compras y reportes.
+## Estructura
+
+- `supabase/migrations/`: base de datos, funciones (`registrar_venta`, `registrar_compra`, `anular_venta`, `ajustar_inventario`, `reporte_periodo`) y seguridad por filas.
+- `supabase/seed.sql`: socias, categorías, líneas y los 116 productos de los Excel (existencia de criollos en 0: las unidades del Excel eran de ejemplo).
+- `supabase/functions/crear-usuario`: crea usuarios desde Ajustes.
+- `src/`: aplicación React (Vite).
+
+## Desarrollo
+
+```bash
+cp .env.example .env   # poner URL y clave pública del proyecto Supabase
+npm install
+npm run dev
+```
