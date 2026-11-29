@@ -14,6 +14,7 @@ export default function Caja() {
   const [tipoPrecio, setTipoPrecio] = useState('consumidor');
   const [descuento, setDescuento] = useState(0);
   const [recibido, setRecibido] = useState('');
+  const [abono, setAbono] = useState({ monto: '', tipo_pago: 'efectivo' });
   const [error, setError] = useState('');
   const [guardando, setGuardando] = useState(false);
   const [ultima, setUltima] = useState(null);
@@ -76,7 +77,7 @@ export default function Caja() {
   const total = Math.max(subtotal - Number(descuento || 0), 0);
   const sinStock = carrito.filter((x) => x.cantidad > x.existencia);
   const excedeCredito = pago === 'credito' && clienteSel && Number(clienteSel.limite_credito) > 0 &&
-    Number(clienteSel.saldo) + total > Number(clienteSel.limite_credito);
+    Number(clienteSel.saldo) + total - Number(abono.monto || 0) > Number(clienteSel.limite_credito);
 
   async function cobrar() {
     setError('');
@@ -87,8 +88,12 @@ export default function Caja() {
         p_items: carrito.map((x) => ({ producto_id: x.id, cantidad: x.cantidad, precio: x.precio, descuento: descLinea(x) })),
         p_tipo_pago: pago, p_cliente: cliente || null, p_descuento: Number(descuento || 0), p_tipo_precio: tipoPrecio,
       }));
+      // Abono inicial en una venta a crédito: queda ligado a esta factura.
+      if (pago === 'credito' && Number(abono.monto) > 0) {
+        await q(supabase.from('abonos').insert({ cliente_id: cliente, venta_id: venta.id, monto: Math.min(Number(abono.monto), Number(venta.total)), tipo_pago: abono.tipo_pago, notas: 'Abono inicial' }));
+      }
       setUltima(venta);
-      setCarrito([]); setDescuento(0); setRecibido(''); setPago('efectivo'); setCliente(''); setTipoPrecio('consumidor');
+      setCarrito([]); setDescuento(0); setRecibido(''); setAbono({ monto: '', tipo_pago: 'efectivo' }); setPago('efectivo'); setCliente(''); setTipoPrecio('consumidor');
       cargar();
     } catch (e) { setError(e.message); }
     setGuardando(false);
@@ -181,8 +186,21 @@ export default function Caja() {
             </div>
             {pago === 'efectivo' && (
               <label>Recibido<input type="number" min="0" value={recibido} onChange={(e) => setRecibido(e.target.value)} />
-                {Number(recibido) >= total && <span>Devuelta: <b>{RD(Number(recibido) - total)}</b></span>}
+                {recibido !== '' && (Number(recibido) >= total
+                  ? <span className="ok">Devuelta: <b>{RD(Number(recibido) - total)}</b></span>
+                  : <span className="error">Faltan: <b>{RD(total - Number(recibido))}</b></span>)}
               </label>
+            )}
+            {pago === 'credito' && (
+              <div className="fila">
+                <label>Abono inicial (opcional)<input type="number" min="0" step="0.01" value={abono.monto} placeholder="0"
+                  onChange={(e) => setAbono({ ...abono, monto: e.target.value })} />
+                  {Number(abono.monto) > 0 && <span>Queda pendiente: <b>{RD(Math.max(total - Number(abono.monto), 0))}</b></span>}
+                </label>
+                <label>Abona con<select value={abono.tipo_pago} onChange={(e) => setAbono({ ...abono, tipo_pago: e.target.value })}>
+                  <option value="efectivo">Efectivo</option><option value="tarjeta">Tarjeta</option><option value="transferencia">Transferencia</option>
+                </select></label>
+              </div>
             )}
             {excedeCredito && <span className="etiqueta alerta">Supera el límite de crédito de {RD(clienteSel.limite_credito)}</span>}
             {!!sinStock.length && <span className="etiqueta aviso">Hay productos sin existencia suficiente; el inventario quedará negativo.</span>}

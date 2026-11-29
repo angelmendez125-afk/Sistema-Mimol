@@ -13,20 +13,27 @@ async function logo(archivo) {
 export async function cargarVenta(id) {
   const { data, error } = await supabase
     .from('ventas')
-    .select('*, clientes(nombre, telefono, correo, documento), venta_detalle(cantidad, precio, descuento, itbis, productos(nombre))')
+    .select('*, clientes(nombre, telefono, correo, documento), venta_detalle(cantidad, precio, descuento, itbis, productos(nombre)), abonos(monto, tipo_pago, fecha)')
     .eq('id', id).single();
   if (error) throw new Error(error.message);
   const { data: cfg } = await supabase.from('configuracion').select('*').single();
-  return { venta: data, cfg };
+  // Ventas a crédito: abono entregado con la factura y balance del cliente.
+  let credito = null;
+  if (data.tipo_pago === 'credito') {
+    const abonado = (data.abonos || []).reduce((s, a) => s + Number(a.monto), 0);
+    const { data: saldo } = await supabase.from('saldos_clientes').select('saldo').eq('cliente_id', data.cliente_id).maybeSingle();
+    credito = { abonado, pendiente: Math.max(Number(data.total) - abonado, 0), saldoCliente: saldo ? Number(saldo.saldo) : null };
+  }
+  return { venta: data, cfg, credito };
 }
 
 const fecha = (f) => new Date(f).toLocaleString('es-DO', { dateStyle: 'short', timeStyle: 'short' });
 const pago = { efectivo: 'Efectivo', tarjeta: 'Tarjeta', transferencia: 'Transferencia', credito: 'Crédito' };
 
 /** Ticket de 80 mm (impresora térmica). */
-export async function pdfTicket({ venta, cfg }) {
+export async function pdfTicket({ venta, cfg, credito }) {
   const items = venta.venta_detalle;
-  const alto = 95 + items.length * 9;
+  const alto = 95 + items.length * 9 + (credito ? 22 : 0);
   const doc = new jsPDF({ unit: 'mm', format: [80, alto] });
   const x = 5, w = 70; let y = 5;
   doc.addImage(await logo('logo-ticket.png'), 'PNG', 15, y, 50, 27); y += 31;
@@ -49,13 +56,19 @@ export async function pdfTicket({ venta, cfg }) {
   if (Number(venta.itbis)) fila('ITBIS', RD(venta.itbis));
   doc.setFontSize(11); fila('TOTAL', RD(venta.total), true); doc.setFontSize(8);
   fila('Pago', pago[venta.tipo_pago]);
+  if (credito) {
+    doc.line(x, y - 2, x + w, y - 2); y += 2;
+    fila('Abono recibido', RD(credito.abonado));
+    fila('Pendiente esta factura', RD(credito.pendiente), true);
+    if (credito.saldoCliente !== null) fila('Balance total del cliente', RD(credito.saldoCliente));
+  }
   y += 3; doc.setFont(undefined, 'italic');
   doc.text(cfg.mensaje_ticket || '¡Gracias por su compra!', 40, y, { align: 'center' });
   return doc;
 }
 
 /** Factura tamaño carta. */
-export async function pdfFactura({ venta, cfg }) {
+export async function pdfFactura({ venta, cfg, credito }) {
   const doc = new jsPDF({ unit: 'mm', format: 'letter' });
   let y = 15;
   doc.addImage(await logo('logo-blanco.jpg'), 'JPEG', 15, y, 60, 33);
@@ -92,6 +105,12 @@ export async function pdfFactura({ venta, cfg }) {
   fila('ITBIS', RD(venta.itbis));
   doc.setFontSize(12); fila('TOTAL', RD(venta.total), true); doc.setFontSize(10);
   fila('Forma de pago', pago[venta.tipo_pago]);
+  if (credito) {
+    y += 2; doc.setDrawColor(201, 80, 47); doc.line(120, y - 4, 200, y - 4);
+    fila('Abono recibido', RD(credito.abonado));
+    fila('Pendiente de esta factura', RD(credito.pendiente), true);
+    if (credito.saldoCliente !== null) fila('Balance total del cliente', RD(credito.saldoCliente));
+  }
   doc.setFont(undefined, 'italic'); doc.setTextColor(107, 111, 102);
   doc.text(cfg.mensaje_ticket || '', 107, 265, { align: 'center' });
   return doc;
