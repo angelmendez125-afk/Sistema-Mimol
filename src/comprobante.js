@@ -13,7 +13,7 @@ async function logo(archivo) {
 export async function cargarVenta(id) {
   const { data, error } = await supabase
     .from('ventas')
-    .select('*, clientes(nombre, telefono, correo, documento), venta_detalle(cantidad, precio, descuento, itbis, productos(nombre)), abonos(monto, tipo_pago, fecha)')
+    .select('*, perfiles(nombre), clientes(nombre, telefono, correo, documento), venta_detalle(cantidad, precio, descuento, itbis, productos(nombre)), abonos(monto, tipo_pago, fecha)')
     .eq('id', id).single();
   if (error) throw new Error(error.message);
   const { data: cfg } = await supabase.from('configuracion').select('*').single();
@@ -33,7 +33,7 @@ const pago = { efectivo: 'Efectivo', tarjeta: 'Tarjeta', transferencia: 'Transfe
 /** Ticket de 80 mm (impresora térmica). */
 export async function pdfTicket({ venta, cfg, credito }) {
   const items = venta.venta_detalle;
-  const alto = 95 + items.length * 9 + (credito ? 22 : 0);
+  const alto = 99 + items.length * 9 + (credito ? 22 : 0);
   const doc = new jsPDF({ unit: 'mm', format: [80, alto] });
   const x = 5, w = 70; let y = 5;
   doc.addImage(await logo('logo-ticket.png'), 'PNG', 15, y, 50, 27); y += 31;
@@ -43,6 +43,7 @@ export async function pdfTicket({ venta, cfg, credito }) {
   doc.text(`Ticket #${venta.numero}   ${fecha(venta.fecha)}`, x, y); y += 4;
   if (venta.ncf) { doc.text('NCF: ' + venta.ncf, x, y); y += 4; }
   if (venta.clientes) { doc.text('Cliente: ' + venta.clientes.nombre, x, y); y += 4; }
+  if (venta.perfiles) { doc.text('Atendido por: ' + venta.perfiles.nombre, x, y); y += 4; }
   doc.line(x, y, x + w, y); y += 4;
   items.forEach((d) => {
     doc.text(doc.splitTextToSize(d.productos.nombre, w)[0], x, y); y += 4;
@@ -77,6 +78,7 @@ export async function pdfFactura({ venta, cfg, credito }) {
   doc.text(`No. ${String(venta.numero).padStart(6, '0')}`, 200, y + 15, { align: 'right' });
   doc.text(fecha(venta.fecha), 200, y + 20, { align: 'right' });
   if (venta.ncf) doc.text('NCF: ' + venta.ncf, 200, y + 25, { align: 'right' });
+  if (venta.perfiles) doc.text('Atendido por: ' + venta.perfiles.nombre, 200, y + (venta.ncf ? 30 : 25), { align: 'right' });
   y = 55;
   [cfg.direccion, cfg.telefono && 'Tel. ' + cfg.telefono, cfg.rnc && 'RNC ' + cfg.rnc].filter(Boolean)
     .forEach((t) => { doc.text(t, 15, y); y += 5; });

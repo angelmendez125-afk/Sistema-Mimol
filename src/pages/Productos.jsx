@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase, RD, q } from '../supabase.js';
 import { useSesion } from '../App.jsx';
+import { descargarPlantilla, leerPlantilla } from '../excelProductos.js';
 
 const vacio = { id: null, codigo: '', nombre: '', categoria_id: '', linea_id: '', precio: 0, precio_consumidor: '', costo: 0, minimo: 0, aplica_itbis: true, activo: true };
 
@@ -15,7 +16,8 @@ export default function Productos() {
   const [form, setForm] = useState(vacio);
   const [ajuste, setAjuste] = useState(null);
   const [error, setError] = useState('');
-  const dlg = useRef(), dlgAj = useRef();
+  const [importe, setImporte] = useState(null); // { filas, guardando, hechos, error }
+  const dlg = useRef(), dlgAj = useRef(), dlgImp = useRef(), archivo = useRef();
 
   async function cargar() {
     const [p, c, l] = await Promise.all([
@@ -57,6 +59,35 @@ export default function Productos() {
     } catch (err) { setError(err.message); }
   }
 
+  async function abrirExcel(e) {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    setError('');
+    try {
+      const filas = await leerPlantilla(f, productos, categorias, lineas);
+      setImporte({ nombre: f.name, filas, hechos: 0 }); dlgImp.current.showModal();
+    } catch (err) { setError('No pude leer el Excel: ' + err.message); }
+  }
+
+  async function guardarImporte() {
+    const nuevos = importe.filas.filter((f) => f.estado === 'nuevo');
+    const cambios = importe.filas.filter((f) => f.estado === 'actualiza');
+    setImporte({ ...importe, guardando: true, error: '' });
+    let hechos = 0;
+    try {
+      if (nuevos.length) { await q(supabase.from('productos').insert(nuevos.map((f) => f.datos))); hechos += nuevos.length; }
+      for (const f of cambios) {
+        await q(supabase.from('productos').update(f.cambios).eq('id', f.id)); hechos += 1;
+        setImporte((i) => ({ ...i, hechos }));
+      }
+      setImporte((i) => ({ ...i, guardando: false, terminado: true, hechos }));
+      cargar();
+    } catch (err) {
+      setImporte((i) => ({ ...i, guardando: false, hechos, error: err.message }));
+      cargar();
+    }
+  }
+
   const lineasCat = lineas.filter((l) => l.categoria_id === form.categoria_id);
   const linSel = lineas.find((l) => l.id === form.linea_id);
   const catSel = categorias.find((c) => c.id === form.categoria_id);
@@ -67,7 +98,12 @@ export default function Productos() {
     <div>
       <div className="fila" style={{ justifyContent: 'space-between' }}>
         <h1>Inventario</h1>
-        {admin && <button style={{ flex: 0 }} onClick={() => abrir(null)}>Nuevo producto</button>}
+        {admin && <div style={{ display: 'flex', gap: 6, flex: '1 1 auto', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          <button className="sec" style={{ whiteSpace: 'nowrap' }} onClick={() => descargarPlantilla(productos, categorias, lineas).catch((e) => setError(e.message))}>Descargar plantilla Excel</button>
+          <button className="sec" style={{ whiteSpace: 'nowrap' }} onClick={() => archivo.current.click()}>Importar Excel</button>
+          <input ref={archivo} type="file" accept=".xlsx" hidden onChange={abrirExcel} />
+          <button style={{ whiteSpace: 'nowrap' }} onClick={() => abrir(null)}>Nuevo producto</button>
+        </div>}
       </div>
       <div className="tarjeta fila">
         <input placeholder="Buscar…" value={busca} onChange={(e) => setBusca(e.target.value)} />
@@ -140,6 +176,10 @@ export default function Productos() {
         </form>
       </dialog>
 
+      <dialog ref={dlgImp} className="ancho">
+        {importe && <Importe importe={importe} onGuardar={guardarImporte} onCerrar={() => { dlgImp.current.close(); setImporte(null); }} />}
+      </dialog>
+
       <dialog ref={dlgAj}>
         {ajuste && <form onSubmit={guardarAjuste} style={{ display: 'grid', gap: 10 }}>
           <h2>Ajustar inventario</h2>
@@ -149,6 +189,45 @@ export default function Productos() {
           <div className="fila"><button type="button" className="sec" onClick={() => dlgAj.current.close()}>Cancelar</button><button>Guardar ajuste</button></div>
         </form>}
       </dialog>
+    </div>
+  );
+}
+
+const ETIQUETA = { nuevo: ['Nuevo', ''], actualiza: ['Se actualiza', 'aviso'], igual: ['Sin cambios', ''], error: ['Error', 'alerta'] };
+
+function Importe({ importe, onGuardar, onCerrar }) {
+  const { filas } = importe;
+  const cuenta = (e) => filas.filter((f) => f.estado === e).length;
+  const porGuardar = cuenta('nuevo') + cuenta('actualiza');
+  const [verIguales, setVerIguales] = useState(false);
+  const visibles = filas.filter((f) => verIguales || f.estado !== 'igual');
+  return (
+    <div style={{ display: 'grid', gap: 10 }}>
+      <h2>Importar productos</h2>
+      <p style={{ margin: 0 }}>{importe.nombre}: <b>{cuenta('nuevo')}</b> nuevos · <b>{cuenta('actualiza')}</b> se actualizan · {cuenta('igual')} sin cambios
+        {!!cuenta('error') && <> · <b className="error">{cuenta('error')} con errores</b> (no se guardan)</>}</p>
+      <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" style={{ width: 'auto' }} checked={verIguales} onChange={(e) => setVerIguales(e.target.checked)} />Mostrar también los que no cambian</label>
+      <div className="tabla" style={{ maxHeight: '50vh', overflowY: 'auto' }}>
+        <table>
+          <thead><tr><th>Fila</th><th>Producto</th><th>Resultado</th></tr></thead>
+          <tbody>{visibles.map((f) => (
+            <tr key={f.numero}>
+              <td>{f.numero}</td>
+              <td>{f.codigo && <small>{f.codigo} · </small>}{f.nombre || '—'}</td>
+              <td><span className={'etiqueta ' + ETIQUETA[f.estado][1]}>{ETIQUETA[f.estado][0]}</span>{' '}
+                <small>{f.estado === 'error' ? f.errores.join('; ') : f.estado === 'actualiza' ? 'Cambia: ' + f.detalle.join(', ') : ''}</small></td>
+            </tr>))}
+            {!visibles.length && <tr><td colSpan="3">No hay cambios que guardar.</td></tr>}</tbody>
+        </table>
+      </div>
+      <small>La existencia no se importa: cárgala en Compras para que el costo y el historial queden registrados.</small>
+      {importe.error && <div className="error">Se guardaron {importe.hechos} de {porGuardar}. Error: {importe.error}</div>}
+      {importe.terminado && <div className="ok">Listo: se guardaron {importe.hechos} productos.</div>}
+      <div className="fila">
+        <button type="button" className="sec" onClick={onCerrar}>{importe.terminado ? 'Cerrar' : 'Cancelar'}</button>
+        {!importe.terminado && <button disabled={!porGuardar || importe.guardando} onClick={onGuardar}>
+          {importe.guardando ? `Guardando… ${importe.hechos}/${porGuardar}` : `Guardar ${porGuardar} productos`}</button>}
+      </div>
     </div>
   );
 }

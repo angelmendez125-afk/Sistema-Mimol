@@ -46,7 +46,10 @@ export default function App() {
       <header className="barra">
         <img src={import.meta.env.BASE_URL + "logo-marca.jpg"} alt="Mimol" className="logo" />
         <nav>{links.map(([to, t]) => <NavLink key={to} to={to} end>{t}</NavLink>)}</nav>
-        <button className="sec salir" onClick={() => supabase.auth.signOut()}>Salir</button>
+        <div className="quien">
+          <span><b>{perfil.nombre}</b><small>{admin ? 'Administradora' : 'Cajera'}</small></span>
+          <button className="sec mini" onClick={() => supabase.auth.signOut()} title="Cierra esta sesión para que entre otra persona">Cambiar usuario · Salir</button>
+        </div>
       </header>
       {/* Menú flotante inferior (solo celular) */}
       <nav className="menu-movil">
@@ -60,8 +63,9 @@ export default function App() {
       {masAbierto && (
         <div className="menu-mas" onClick={() => setMasAbierto(false)}>
           <div onClick={(e) => e.stopPropagation()}>
+            <div className="quien-movil"><b>{perfil.nombre}</b><small>{admin ? 'Administradora' : 'Cajera'}</small></div>
             {extras.map(([to, t, i]) => <NavLink key={to} to={to}><span aria-hidden="true">{i}</span>{t}</NavLink>)}
-            <button type="button" className="sec" onClick={() => supabase.auth.signOut()}>Salir</button>
+            <button type="button" className="sec" onClick={() => supabase.auth.signOut()}>Cambiar usuario · Salir</button>
           </div>
         </div>
       )}
