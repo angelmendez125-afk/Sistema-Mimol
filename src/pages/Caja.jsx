@@ -155,9 +155,24 @@ export default function Caja() {
     } catch (e) { setError(e.message); }
   }
 
+  // Ventana de cobro: muestra el total y pide lo recibido (efectivo) o el abono inicial (crédito).
+  const dlgCobro = useRef();
+  const [errorCobro, setErrorCobro] = useState('');
+  const faltaEfectivo = pago === 'efectivo' && recibido !== '' && Number(recibido) < total;
+  function abrirCobro() {
+    setError(''); setErrorCobro(''); setConfirmarCerrar(false);
+    if (!carrito.length || guardando) return;
+    if (pago === 'credito' && !cliente) return setError('Para vender a crédito elige un cliente (F3).');
+    dlgCobro.current.showModal();
+    setTimeout(() => enfocar(pago === 'credito' ? 'cobro-abono' : 'cobro-recibido'), 0);
+  }
+
   async function cobrar() {
-    setError('');
-    if (pago === 'credito' && !cliente) return setError('Para vender a crédito elige un cliente.');
+    setErrorCobro('');
+    if (pago === 'credito' && !cliente) return setErrorCobro('Para vender a crédito elige un cliente.');
+    if (faltaEfectivo) return setErrorCobro(`Faltan ${RD(total - Number(recibido))} para completar el pago.`);
+    if (pago === 'credito' && Number(abono.monto) > total) return setErrorCobro('El abono inicial no puede ser mayor que el total.');
+    const devuelta = pago === 'efectivo' && recibido !== '' ? Number(recibido) - total : null;
     setGuardando(true);
     try {
       const venta = await q(supabase.rpc('registrar_venta', {
@@ -171,10 +186,11 @@ export default function Caja() {
       if (pendiente) {
         await q(supabase.from('ventas_pendientes').update({ estado: 'facturada', venta_id: venta.id, actualizada: new Date().toISOString() }).eq('id', pendiente.id));
       }
-      setUltima(venta); setAviso(null);
+      setUltima({ ...venta, devuelta }); setAviso(null);
+      dlgCobro.current.close();
       limpiar();
       cargar(); cargarPendientes();
-    } catch (e) { setError(e.message); }
+    } catch (e) { setErrorCobro(e.message); }
     setGuardando(false);
   }
 
@@ -190,11 +206,11 @@ export default function Caja() {
     F2: () => enfocar('caja-buscar'),
     F3: () => enfocar('caja-cliente'),
     F4: () => carrito.length && enfocar('caja-pago'),
-    F6: () => carrito.length && pago === 'efectivo' && enfocar('caja-recibido'),
+    F6: () => carrito.length && enfocar('caja-descuento'),
     F7: abrirPendientes,
     F8: () => carrito.length && !guardando && guardarPendiente('cotizacion'),
     F9: () => carrito.length && !guardando && guardarPendiente('espera'),
-    F10: () => carrito.length && !guardando && cobrar(),
+    F10: abrirCobro,
     Escape: () => carrito.length && setConfirmarCerrar((v) => !v),
     imprimir: () => ultima && accion(() => imprimir(ultima.id, 'ticket')),
     confirmar: () => confirmarCerrar && limpiar(),
@@ -271,6 +287,7 @@ export default function Caja() {
         {ultima && (
           <div className="tarjeta" style={{ background: '#e5f4e4' }}>
             <b className="ok">Venta #{ultima.numero} registrada · {RD(ultima.total)}</b>
+            {ultima.devuelta > 0 && <div style={{ marginTop: 4 }}>Devuelta: <b>{RD(ultima.devuelta)}</b></div>}
             <div className="fila" style={{ marginTop: 8 }}>
               <button className="mini" onClick={() => accion(() => imprimir(ultima.id, 'ticket'))}>Imprimir ticket<kbd className="tecla">Ctrl+P</kbd></button>
               <button className="mini sec" onClick={() => accion(() => descargar(ultima.id, 'factura'))}>Factura PDF</button>
@@ -310,33 +327,15 @@ export default function Caja() {
         </div>}
         {!!carrito.length && (
           <div className="venta-pie">
-            <div className="venta-campos">
+            <div className="venta-campos dos">
               <label><span>Forma de pago<kbd className="tecla">F4</kbd></span>
                 <select id="caja-pago" value={pago} onChange={(e) => setPago(e.target.value)}>
                   <option value="efectivo">Efectivo</option><option value="tarjeta">Tarjeta</option>
                   <option value="transferencia">Transferencia</option><option value="credito">Crédito</option>
                 </select>
               </label>
-              <label>Descuento<input type="number" min="0" value={descuento} placeholder="0" onChange={(e) => setDescuento(e.target.value)} /></label>
-              {pago === 'efectivo' && (
-                <label><span>Recibido<kbd className="tecla">F6</kbd></span><input id="caja-recibido" type="number" min="0" value={recibido} onChange={(e) => setRecibido(e.target.value)} /></label>
-              )}
+              <label><span>Descuento<kbd className="tecla">F6</kbd></span><input id="caja-descuento" type="number" min="0" value={descuento} placeholder="0" onChange={(e) => setDescuento(e.target.value)} /></label>
             </div>
-            {pago === 'efectivo' && recibido !== '' && (Number(recibido) >= total
-              ? <span className="ok">Devuelta: <b>{RD(Number(recibido) - total)}</b></span>
-              : <span className="error">Faltan: <b>{RD(total - Number(recibido))}</b></span>)}
-            {pago === 'credito' && (
-              <div className="fila">
-                <label>Abono inicial (opcional)<input type="number" min="0" step="0.01" value={abono.monto} placeholder="0"
-                  onChange={(e) => setAbono({ ...abono, monto: e.target.value })} />
-                  {Number(abono.monto) > 0 && <span>Queda pendiente: <b>{RD(Math.max(total - Number(abono.monto), 0))}</b></span>}
-                </label>
-                <label>Abona con<select value={abono.tipo_pago} onChange={(e) => setAbono({ ...abono, tipo_pago: e.target.value })}>
-                  <option value="efectivo">Efectivo</option><option value="tarjeta">Tarjeta</option><option value="transferencia">Transferencia</option>
-                </select></label>
-              </div>
-            )}
-            {excedeCredito && <span className="etiqueta alerta">Supera el límite de crédito de {RD(clienteSel.limite_credito)}</span>}
             {descClientes > 0 && <div style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span>Desc. cliente ({pctCliente}%)</span><b style={{ whiteSpace: 'nowrap' }}>-{RD(descClientes)}</b></div>}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -354,7 +353,7 @@ export default function Caja() {
                   <button className="sec" disabled={guardando} onClick={() => guardarPendiente('espera')} title="Guarda la venta para atender a otro cliente y retomarla después">Guardar<kbd className="tecla">F9</kbd></button>
                   <button className="sec" disabled={guardando} onClick={() => setConfirmarCerrar(true)} title="Cierra la venta sin guardarla">Cerrar<kbd className="tecla">Esc</kbd></button>
                 </div>}
-            <button onClick={cobrar} disabled={guardando}>{guardando ? 'Guardando…' : <>Cobrar<kbd className="tecla">F10</kbd></>}</button>
+            <button onClick={abrirCobro} disabled={guardando}>{guardando ? 'Guardando…' : <>Cobrar<kbd className="tecla">F10</kbd></>}</button>
           </div>
         )}
         {error && !carrito.length && <div className="error">{error}</div>}
@@ -365,13 +364,47 @@ export default function Caja() {
           <h2>Atajos de teclado</h2>
           <table><tbody>
             {[['F1', 'Ver esta ayuda'], ['F2', 'Buscar producto o escanear'], ['Enter (en la búsqueda)', 'Agregar el producto si hay uno solo'],
-              ['F3', 'Elegir cliente'], ['F4', 'Forma de pago'], ['F6', 'Monto recibido (efectivo)'], ['F7', 'Pendientes'],
-              ['F8', 'Cotizar'], ['F9', 'Guardar en espera'], ['F10 o Ctrl+Enter', 'Cobrar'], ['Esc', 'Cerrar la venta (pide confirmación)'],
+              ['F3', 'Elegir cliente'], ['F4', 'Forma de pago'], ['F6', 'Descuento adicional'], ['F7', 'Pendientes'],
+              ['F8', 'Cotizar'], ['F9', 'Guardar en espera'], ['F10 o Ctrl+Enter', 'Cobrar (abre la ventana de cobro)'], ['Enter (en la ventana de cobro)', 'Facturar'], ['Esc (en la ventana de cobro)', 'Volver a la venta'], ['Esc', 'Cerrar la venta (pide confirmación)'],
               ['Ctrl+P', 'Imprimir el ticket de la última venta']].map(([k, t]) => (
               <tr key={k}><td><kbd className="tecla" style={{ display: 'inline-block', marginLeft: 0 }}>{k}</kbd></td><td>{t}</td></tr>))}
           </tbody></table>
           <button onClick={() => dlgAyuda.current.close()}>Entendido</button>
         </div>
+      </dialog>
+
+      <dialog ref={dlgCobro} className="cobro" onClose={() => setErrorCobro('')}>
+        <form method="dialog" style={{ display: 'grid', gap: 12 }} onSubmit={(e) => { e.preventDefault(); if (!guardando) cobrar(); }}>
+          <h2 style={{ margin: 0 }}>Cobrar</h2>
+          <div className="cobro-total"><span>Total a pagar{clienteSel ? ` · ${clienteSel.nombre}` : ''}</span><b>{RD(total)}</b></div>
+          <label>Forma de pago
+            <select value={pago} onChange={(e) => { setPago(e.target.value); setErrorCobro(''); }}>
+              <option value="efectivo">Efectivo</option><option value="tarjeta">Tarjeta</option>
+              <option value="transferencia">Transferencia</option><option value="credito" disabled={!cliente}>Crédito{!cliente ? ' (elige un cliente)' : ''}</option>
+            </select>
+          </label>
+          {pago === 'efectivo' && <>
+            <label>Recibido<input id="cobro-recibido" className="cobro-monto" type="number" min="0" step="0.01" inputMode="decimal"
+              value={recibido} placeholder={String(total)} onChange={(e) => { setRecibido(e.target.value); setErrorCobro(''); }} /></label>
+            {recibido !== '' && (Number(recibido) >= total
+              ? <div className="cobro-resultado ok">Devuelta: <b>{RD(Number(recibido) - total)}</b></div>
+              : <div className="cobro-resultado error">Faltan: <b>{RD(total - Number(recibido))}</b></div>)}
+          </>}
+          {pago === 'credito' && <>
+            <label>Abono inicial (opcional)<input id="cobro-abono" className="cobro-monto" type="number" min="0" step="0.01" inputMode="decimal"
+              value={abono.monto} placeholder="0" onChange={(e) => { setAbono({ ...abono, monto: e.target.value }); setErrorCobro(''); }} /></label>
+            <label>Abona con<select value={abono.tipo_pago} onChange={(e) => setAbono({ ...abono, tipo_pago: e.target.value })}>
+              <option value="efectivo">Efectivo</option><option value="tarjeta">Tarjeta</option><option value="transferencia">Transferencia</option>
+            </select></label>
+            <div className="cobro-resultado">Queda pendiente: <b>{RD(Math.max(total - Number(abono.monto || 0), 0))}</b></div>
+            {excedeCredito && <span className="etiqueta alerta">Supera el límite de crédito de {RD(clienteSel.limite_credito)}</span>}
+          </>}
+          {errorCobro && <div className="error">{errorCobro}</div>}
+          <div className="fila cobro-botones">
+            <button type="button" className="sec" onClick={() => dlgCobro.current.close()}>Cerrar<kbd className="tecla">Esc</kbd></button>
+            <button type="submit" disabled={guardando || faltaEfectivo}>{guardando ? 'Facturando…' : <>Facturar<kbd className="tecla">Enter</kbd></>}</button>
+          </div>
+        </form>
       </dialog>
 
       <dialog ref={dlgPend} className="ancho">
