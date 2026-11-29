@@ -14,11 +14,15 @@ export default function Reportes() {
   const [hasta, setHasta] = useState(iso(new Date()));
   const [r, setR] = useState(null);
   const [error, setError] = useState('');
+  const [categoria, setCategoria] = useState('');
+  const [categorias, setCategorias] = useState([]);
 
+  useEffect(() => { q(supabase.from('categorias').select('id, nombre').order('nombre')).then(setCategorias).catch(() => {}); }, []);
   useEffect(() => {
     setError('');
-    q(supabase.rpc('reporte_periodo', { p_desde: desde, p_hasta: hasta })).then(setR).catch((e) => setError(e.message));
-  }, [desde, hasta]);
+    q(supabase.rpc('reporte_periodo', { p_desde: desde, p_hasta: hasta, p_categoria: categoria || null })).then(setR).catch((e) => setError(e.message));
+  }, [desde, hasta, categoria]);
+  const nombreCat = categorias.find((c) => c.id === categoria)?.nombre;
 
   const usar = (k) => { const [a, b] = rangos[k](); setDesde(iso(a)); setHasta(iso(b)); };
   const tot = (r?.por_categoria || []).reduce((s, x) => ({ ventas: s.ventas + +x.ventas, costo: s.costo + +x.costo, ganancia: s.ganancia + +x.ganancia }), { ventas: 0, costo: 0, ganancia: 0 });
@@ -34,11 +38,18 @@ export default function Reportes() {
         <button className="sec" onClick={() => usar('semana')}>Esta semana</button>
         <button className="sec" onClick={() => usar('mes')}>Este mes</button>
         <button className="sec" onClick={() => usar('mesPasado')}>Mes pasado</button>
+        <label>Categoría<select value={categoria} onChange={(e) => setCategoria(e.target.value)}>
+          <option value="">Todas las categorías</option>
+          {categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+        </select></label>
       </div>
+      {nombreCat && <p className="etiqueta aviso" style={{ display: 'inline-block', borderRadius: 8, padding: '6px 10px' }}>
+        Mostrando solo {nombreCat}. <button type="button" className="mini sec" onClick={() => setCategoria('')}>Ver todas</button></p>}
       {error && <p className="error">{error}</p>}
       {r && <>
         <div className="rejilla" style={{ marginBottom: 16 }}>
-          <div className="kpi"><span>Ventas</span><b>{RD(tot.ventas)}</b></div>
+          <div className="kpi"><span>Ventas{nombreCat ? ` · ${nombreCat}` : ''}</span><b>{RD(tot.ventas)}</b>
+            <small>Contado {RD(r.ventas_contado)} · Crédito {RD(r.ventas_credito)}</small></div>
           <div className="kpi"><span>Costo de lo vendido</span><b>{RD(tot.costo)}</b></div>
           <div className="kpi"><span>Ganancia</span><b>{RD(tot.ganancia)}</b></div>
           <div className="kpi"><span>Por cobrar (todos los clientes)</span><b>{RD(r.por_cobrar)}</b></div>
@@ -48,7 +59,7 @@ export default function Reportes() {
           <h2>Cuadre entre socias</h2>
           <table>
             <thead><tr><th>Socia</th><th className="num">Ventas</th><th className="num">Costo</th><th className="num">Ganancia</th><th className="num">Margen</th><th className="num">Vendido a crédito</th><th className="num">Inversión en compras</th></tr></thead>
-            <tbody>{r.por_socia.map((s) => (
+            <tbody>{r.por_socia.filter((s) => !nombreCat || +s.ventas || +s.inversion).map((s) => (
               <tr key={s.socia}><td><b>{s.socia}</b></td><td className="num">{RD(s.ventas)}</td><td className="num">{RD(s.costo)}</td>
                 <td className="num"><b>{RD(s.ganancia)}</b></td><td className="num">{margen(s.ganancia, s.ventas)}</td>
                 <td className="num">{RD(s.ventas_credito)}</td><td className="num">{RD(s.inversion)}</td></tr>))}</tbody>
