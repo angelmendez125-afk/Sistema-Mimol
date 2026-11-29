@@ -152,3 +152,87 @@ export async function compartir(id, tipo) {
   window.open(`https://wa.me/${num}?text=${encodeURIComponent(texto + ' Te envío el comprobante adjunto.')}`, '_blank');
   return 'descargado';
 }
+
+/* ───────────── Cotizaciones ───────────── */
+
+async function cargarCotizacion(id) {
+  const { data, error } = await supabase.from('ventas_pendientes')
+    .select('*, clientes(nombre, telefono, correo, documento), perfiles(nombre)').eq('id', id).single();
+  if (error) throw new Error(error.message);
+  const { data: cfg } = await supabase.from('configuracion').select('*').single();
+  return { cot: data, cfg };
+}
+
+/** Cotización tamaño carta: mismos datos que la factura, sin afectar inventario. */
+export async function pdfCotizacion({ cot, cfg }) {
+  const doc = new jsPDF({ unit: 'mm', format: 'letter' });
+  let y = 15;
+  doc.addImage(await logo('logo-blanco.jpg'), 'JPEG', 15, y, 60, 33);
+  doc.setFontSize(18); doc.setTextColor(31, 81, 48); doc.text('COTIZACIÓN', 200, y + 8, { align: 'right' });
+  doc.setFontSize(10); doc.setTextColor(35, 48, 31);
+  doc.text(`No. C-${String(cot.numero).padStart(5, '0')}`, 200, y + 15, { align: 'right' });
+  doc.text(fecha(cot.actualizada || cot.fecha), 200, y + 20, { align: 'right' });
+  if (cot.perfiles) doc.text('Preparada por: ' + cot.perfiles.nombre, 200, y + 25, { align: 'right' });
+  y = 55;
+  [cfg.direccion, cfg.telefono && 'Tel. ' + cfg.telefono, cfg.rnc && 'RNC ' + cfg.rnc].filter(Boolean)
+    .forEach((t) => { doc.text(t, 15, y); y += 5; });
+  if (cot.clientes) {
+    y += 3; doc.setFont(undefined, 'bold'); doc.text('Cliente', 15, y); doc.setFont(undefined, 'normal'); y += 5;
+    [cot.clientes.nombre, cot.clientes.documento && 'Cédula/RNC: ' + cot.clientes.documento, cot.clientes.telefono]
+      .filter(Boolean).forEach((t) => { doc.text(t, 15, y); y += 5; });
+  }
+  y += 5;
+  doc.setFillColor(31, 81, 48); doc.rect(15, y - 5, 185, 8, 'F'); doc.setTextColor(255);
+  doc.text('Descripción', 18, y); doc.text('Cant.', 125, y, { align: 'right' });
+  doc.text('Precio', 160, y, { align: 'right' }); doc.text('Importe', 197, y, { align: 'right' });
+  doc.setTextColor(35, 48, 31); y += 9;
+  let bruto = 0, descLineas = 0;
+  cot.items.forEach((d) => {
+    const imp = Number(d.cantidad) * Number(d.precio);
+    bruto += imp; descLineas += Number(d.descuento || 0);
+    doc.text(doc.splitTextToSize(d.nombre, 95)[0], 18, y);
+    doc.text(String(Number(d.cantidad)), 125, y, { align: 'right' });
+    doc.text(RD(d.precio), 160, y, { align: 'right' });
+    doc.text(RD(imp), 197, y, { align: 'right' });
+    y += 7;
+    if (y > 240) { doc.addPage(); y = 20; }
+  });
+  doc.setDrawColor(201, 80, 47); doc.line(120, y, 200, y); y += 7;
+  const fila = (t, v, b) => { doc.setFont(undefined, b ? 'bold' : 'normal'); doc.text(t, 160, y, { align: 'right' }); doc.text(v, 197, y, { align: 'right' }); y += 6; };
+  fila('Subtotal', RD(bruto));
+  const desc = descLineas + Number(cot.descuento || 0);
+  if (desc) fila('Descuento', '-' + RD(desc));
+  doc.setFontSize(12); fila('TOTAL', RD(cot.total), true); doc.setFontSize(10);
+  y += 6; doc.setFont(undefined, 'normal'); doc.setTextColor(107, 111, 102);
+  doc.text('Precios sujetos a disponibilidad. Cotización válida por 15 días.', 15, y);
+  if (cot.notas) { y += 5; doc.text(doc.splitTextToSize(cot.notas, 185), 15, y); }
+  doc.setFont(undefined, 'italic');
+  doc.text(cfg.mensaje_ticket || '', 107, 265, { align: 'center' });
+  return doc;
+}
+
+async function generarCotizacion(id) {
+  const datos = await cargarCotizacion(id);
+  return { doc: await pdfCotizacion(datos), nombre: `Cotizacion-Mimol-C${datos.cot.numero}.pdf`, datos };
+}
+
+export async function descargarCotizacion(id) {
+  const { doc, nombre } = await generarCotizacion(id);
+  doc.save(nombre);
+}
+
+export async function compartirCotizacion(id) {
+  const { doc, nombre, datos } = await generarCotizacion(id);
+  const archivo = new File([doc.output('blob')], nombre, { type: 'application/pdf' });
+  const c = datos.cot.clientes;
+  const texto = `Hola${c ? ' ' + c.nombre : ''}, te comparto la cotización de Mimol. Total: ${RD(datos.cot.total)}.`;
+  if (navigator.canShare && navigator.canShare({ files: [archivo] })) {
+    await navigator.share({ files: [archivo], title: nombre, text: texto });
+    return 'compartido';
+  }
+  doc.save(nombre);
+  const tel = (c?.telefono || '').replace(/\D/g, '');
+  const num = tel.length === 10 ? '1' + tel : tel;
+  window.open(`https://wa.me/${num}?text=${encodeURIComponent(texto + ' Te envío el PDF adjunto.')}`, '_blank');
+  return 'descargado';
+}
