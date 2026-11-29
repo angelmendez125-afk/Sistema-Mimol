@@ -1,12 +1,13 @@
 import { jsPDF } from 'jspdf';
 import { supabase, RD } from './supabase.js';
 
-let logoCache = null;
-async function logo() {
-  if (logoCache) return logoCache;
-  const blob = await (await fetch(import.meta.env.BASE_URL + 'logo-marca.jpg')).blob();
-  logoCache = await new Promise((r) => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); });
-  return logoCache;
+// Ticket: logo en blanco y negro (impresora térmica). Factura: logo a color sobre fondo blanco.
+const logos = {};
+async function logo(archivo) {
+  if (logos[archivo]) return logos[archivo];
+  const blob = await (await fetch(import.meta.env.BASE_URL + archivo)).blob();
+  logos[archivo] = await new Promise((r) => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); });
+  return logos[archivo];
 }
 
 export async function cargarVenta(id) {
@@ -28,7 +29,7 @@ export async function pdfTicket({ venta, cfg }) {
   const alto = 95 + items.length * 9;
   const doc = new jsPDF({ unit: 'mm', format: [80, alto] });
   const x = 5, w = 70; let y = 5;
-  doc.addImage(await logo(), 'JPEG', 15, y, 50, 27); y += 31;
+  doc.addImage(await logo('logo-ticket.png'), 'PNG', 15, y, 50, 27); y += 31;
   doc.setFontSize(8);
   [cfg.direccion, cfg.telefono && 'Tel. ' + cfg.telefono, cfg.rnc && 'RNC ' + cfg.rnc].filter(Boolean)
     .forEach((t) => { doc.text(t, 40, y, { align: 'center' }); y += 4; });
@@ -57,7 +58,7 @@ export async function pdfTicket({ venta, cfg }) {
 export async function pdfFactura({ venta, cfg }) {
   const doc = new jsPDF({ unit: 'mm', format: 'letter' });
   let y = 15;
-  doc.addImage(await logo(), 'JPEG', 15, y, 60, 33);
+  doc.addImage(await logo('logo-blanco.jpg'), 'JPEG', 15, y, 60, 33);
   doc.setFontSize(18); doc.setTextColor(31, 81, 48); doc.text('FACTURA', 200, y + 8, { align: 'right' });
   doc.setFontSize(10); doc.setTextColor(35, 48, 31);
   doc.text(`No. ${String(venta.numero).padStart(6, '0')}`, 200, y + 15, { align: 'right' });
