@@ -179,12 +179,48 @@ export default function Caja() {
 
   const accion = (fn) => fn().catch((e) => e.name !== 'AbortError' && setError(e.message));
 
+  // Atajos de teclado (computadora). Se guardan en una referencia para usar siempre el estado actual.
+  const dlgAyuda = useRef();
+  const abrirPendientes = () => { setError(''); setDescartando(null); cargarPendientes().catch((e) => setError(e.message)); dlgPend.current.showModal(); };
+  const enfocar = (id) => { const el = document.getElementById(id); if (el) { el.focus(); if (el.select) el.select(); } };
+  const atajos = useRef();
+  atajos.current = {
+    F1: () => dlgAyuda.current.showModal(),
+    F2: () => enfocar('caja-buscar'),
+    F3: () => enfocar('caja-cliente'),
+    F4: () => carrito.length && enfocar('caja-pago'),
+    F6: () => carrito.length && pago === 'efectivo' && enfocar('caja-recibido'),
+    F7: abrirPendientes,
+    F8: () => carrito.length && !guardando && guardarPendiente('cotizacion'),
+    F9: () => carrito.length && !guardando && guardarPendiente('espera'),
+    F10: () => carrito.length && !guardando && cobrar(),
+    Escape: () => carrito.length && setConfirmarCerrar((v) => !v),
+    imprimir: () => ultima && accion(() => imprimir(ultima.id, 'ticket')),
+    confirmar: () => confirmarCerrar && limpiar(),
+  };
+  useEffect(() => {
+    function tecla(e) {
+      if (document.querySelector('dialog[open]')) return; // los diálogos manejan sus propias teclas
+      const a = atajos.current;
+      let fn = a[e.key];
+      if (e.key === 'Enter' && e.ctrlKey) fn = a.F10;
+      else if ((e.key === 'p' || e.key === 'P') && e.ctrlKey) fn = a.imprimir;
+      else if (e.key === 'Enter' && !e.ctrlKey) fn = a.confirmar;
+      if (!fn || (e.key === 'Enter' && !e.ctrlKey && !confirmarRef.current)) return;
+      e.preventDefault(); fn();
+    }
+    window.addEventListener('keydown', tecla);
+    return () => window.removeEventListener('keydown', tecla);
+  }, []);
+  const confirmarRef = useRef(false);
+  confirmarRef.current = confirmarCerrar;
+
   return (
     <div className="caja">
       <section>
         <div className="tarjeta fila" style={{ marginBottom: 12, alignItems: 'center' }}>
           <label style={{ flex: 2 }}>1. Cliente de esta venta
-            <select value={cliente} onChange={(e) => elegirCliente(e.target.value)}>
+            <select id="caja-cliente" value={cliente} onChange={(e) => elegirCliente(e.target.value)}>
               <option value="">Consumidor final</option>
               {clientes.map((c) => <option key={c.cliente_id} value={c.cliente_id}>{c.nombre}{c.tipo_precio === 'vendedor' ? ' · vendedor' : ''}{Number(c.descuento_pct) > 0 ? ` · ${Number(c.descuento_pct)}% desc.` : ''}{Number(c.saldo) > 0 ? ` (debe ${RD(c.saldo)})` : ''}</option>)}
             </select>
@@ -192,12 +228,13 @@ export default function Caja() {
           <span className={'etiqueta' + (tipoPrecio === 'vendedor' ? ' aviso' : '')} style={{ flex: 0, whiteSpace: 'nowrap', fontSize: '.85rem', padding: '6px 10px' }}>
             Precios de {tipoPrecio === 'vendedor' ? 'vendedor' : 'consumidor'}{pctCliente > 0 ? ` · ${pctCliente}% desc.` : ''}
           </span>
-          <button type="button" className="sec" style={{ flex: 0, whiteSpace: 'nowrap' }}
-            onClick={() => { setError(''); setDescartando(null); cargarPendientes().catch((e) => setError(e.message)); dlgPend.current.showModal(); }}>
-            Pendientes{pendientes.length ? ` (${pendientes.length})` : ''}</button>
+          <button type="button" className="sec" style={{ flex: '0 0 auto', minWidth: 0, whiteSpace: 'nowrap' }}
+            onClick={abrirPendientes}>
+            Pendientes{pendientes.length ? ` (${pendientes.length})` : ''}<kbd className="tecla">F7</kbd></button>
+          <button type="button" className="sec ayuda-teclas" title="Atajos de teclado (F1)" onClick={() => dlgAyuda.current.showModal()}>⌨</button>
         </div>
         <div className="fila" style={{ marginBottom: 12 }}>
-          <input placeholder="Buscar producto o escanear código…" value={busca} onChange={(e) => setBusca(e.target.value)} autoFocus
+          <input id="caja-buscar" placeholder="Buscar producto o escanear código… (F2)" value={busca} onChange={(e) => setBusca(e.target.value)} autoFocus
             onKeyDown={(e) => { if (e.key === 'Enter' && lista.length === 1) { agregar(lista[0]); setBusca(''); } }} />
           <select value={cat} onChange={(e) => setCat(e.target.value)} style={{ maxWidth: 220 }}>
             <option value="">Todas las categorías</option>
@@ -234,7 +271,7 @@ export default function Caja() {
           <div className="tarjeta" style={{ background: '#e5f4e4' }}>
             <b className="ok">Venta #{ultima.numero} registrada · {RD(ultima.total)}</b>
             <div className="fila" style={{ marginTop: 8 }}>
-              <button className="mini" onClick={() => accion(() => imprimir(ultima.id, 'ticket'))}>Imprimir ticket</button>
+              <button className="mini" onClick={() => accion(() => imprimir(ultima.id, 'ticket'))}>Imprimir ticket<kbd className="tecla">Ctrl+P</kbd></button>
               <button className="mini sec" onClick={() => accion(() => descargar(ultima.id, 'factura'))}>Factura PDF</button>
               <button className="mini sec" onClick={() => accion(() => compartir(ultima.id, 'ticket'))}>Compartir</button>
             </div>
@@ -274,14 +311,14 @@ export default function Caja() {
           <div className="venta-pie">
             <div className="venta-campos">
               <label>Forma de pago
-                <select value={pago} onChange={(e) => setPago(e.target.value)}>
+                <select id="caja-pago" value={pago} onChange={(e) => setPago(e.target.value)}>
                   <option value="efectivo">Efectivo</option><option value="tarjeta">Tarjeta</option>
                   <option value="transferencia">Transferencia</option><option value="credito">Crédito</option>
                 </select>
               </label>
               <label>Descuento<input type="number" min="0" value={descuento} placeholder="0" onChange={(e) => setDescuento(e.target.value)} /></label>
               {pago === 'efectivo' && (
-                <label>Recibido<input type="number" min="0" value={recibido} onChange={(e) => setRecibido(e.target.value)} /></label>
+                <label>Recibido<input id="caja-recibido" type="number" min="0" value={recibido} onChange={(e) => setRecibido(e.target.value)} /></label>
               )}
             </div>
             {pago === 'efectivo' && recibido !== '' && (Number(recibido) >= total
@@ -308,19 +345,33 @@ export default function Caja() {
             {confirmarCerrar
               ? <div className="fila venta-acciones" style={{ alignItems: 'center' }}>
                   <span>¿Cerrar esta venta sin guardarla?{pendiente ? ` ${numPend(pendiente)} seguirá en Pendientes.` : ''}</span>
-                  <button className="mini peligro" onClick={limpiar}>Sí, cerrar</button>
-                  <button className="mini sec" onClick={() => setConfirmarCerrar(false)}>No</button>
+                  <button className="mini peligro" onClick={limpiar}>Sí, cerrar<kbd className="tecla">Enter</kbd></button>
+                  <button className="mini sec" onClick={() => setConfirmarCerrar(false)}>No<kbd className="tecla">Esc</kbd></button>
                 </div>
               : <div className="venta-acciones">
-                  <button className="sec" disabled={guardando} onClick={() => guardarPendiente('cotizacion')} title="Guarda la venta como cotización para compartirla o facturarla después">Cotizar</button>
-                  <button className="sec" disabled={guardando} onClick={() => guardarPendiente('espera')} title="Guarda la venta para atender a otro cliente y retomarla después">Guardar</button>
-                  <button className="sec" disabled={guardando} onClick={() => setConfirmarCerrar(true)} title="Cierra la venta sin guardarla">Cerrar</button>
+                  <button className="sec" disabled={guardando} onClick={() => guardarPendiente('cotizacion')} title="Guarda la venta como cotización para compartirla o facturarla después">Cotizar<kbd className="tecla">F8</kbd></button>
+                  <button className="sec" disabled={guardando} onClick={() => guardarPendiente('espera')} title="Guarda la venta para atender a otro cliente y retomarla después">Guardar<kbd className="tecla">F9</kbd></button>
+                  <button className="sec" disabled={guardando} onClick={() => setConfirmarCerrar(true)} title="Cierra la venta sin guardarla">Cerrar<kbd className="tecla">Esc</kbd></button>
                 </div>}
-            <button onClick={cobrar} disabled={guardando}>{guardando ? 'Guardando…' : 'Cobrar'}</button>
+            <button onClick={cobrar} disabled={guardando}>{guardando ? 'Guardando…' : <>Cobrar<kbd className="tecla">F10</kbd></>}</button>
           </div>
         )}
         {error && !carrito.length && <div className="error">{error}</div>}
       </aside>
+
+      <dialog ref={dlgAyuda}>
+        <div style={{ display: 'grid', gap: 10 }}>
+          <h2>Atajos de teclado</h2>
+          <table><tbody>
+            {[['F1', 'Ver esta ayuda'], ['F2', 'Buscar producto o escanear'], ['Enter (en la búsqueda)', 'Agregar el producto si hay uno solo'],
+              ['F3', 'Elegir cliente'], ['F4', 'Forma de pago'], ['F6', 'Monto recibido (efectivo)'], ['F7', 'Pendientes'],
+              ['F8', 'Cotizar'], ['F9', 'Guardar en espera'], ['F10 o Ctrl+Enter', 'Cobrar'], ['Esc', 'Cerrar la venta (pide confirmación)'],
+              ['Ctrl+P', 'Imprimir el ticket de la última venta']].map(([k, t]) => (
+              <tr key={k}><td><kbd className="tecla" style={{ display: 'inline-block', marginLeft: 0 }}>{k}</kbd></td><td>{t}</td></tr>))}
+          </tbody></table>
+          <button onClick={() => dlgAyuda.current.close()}>Entendido</button>
+        </div>
+      </dialog>
 
       <dialog ref={dlgPend} className="ancho">
         <div style={{ display: 'grid', gap: 10 }}>
