@@ -1,5 +1,5 @@
 import { useEffect, useState, createContext, useContext } from 'react';
-import { NavLink, Route, Routes, Navigate } from 'react-router-dom';
+import { NavLink, Route, Routes, Navigate, useLocation } from 'react-router-dom';
 import { supabase } from './supabase.js';
 import Login from './pages/Login.jsx';
 import Caja from './pages/Caja.jsx';
@@ -16,6 +16,9 @@ export const useSesion = () => useContext(Sesion);
 export default function App() {
   const [session, setSession] = useState(undefined);
   const [perfil, setPerfil] = useState(null);
+  const [masAbierto, setMasAbierto] = useState(false);
+  const ubicacion = useLocation();
+  useEffect(() => setMasAbierto(false), [ubicacion.pathname]);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
@@ -34,18 +37,34 @@ export default function App() {
   if (!perfil) return <div className="centro">Tu usuario no tiene perfil activo. Pide a una administradora que te dé acceso.</div>;
 
   const admin = perfil.rol === 'administradora';
-  const links = [
-    ['/', 'Caja'], ['/ventas', 'Ventas'], ['/clientes', 'Clientes'], ['/productos', 'Inventario'],
-    ...(admin ? [['/compras', 'Compras'], ['/reportes', 'Reportes'], ['/ajustes', 'Ajustes']] : []),
-  ];
+  const principales = [['/', 'Caja', '🛒'], ['/ventas', 'Ventas', '🧾'], ['/clientes', 'Clientes', '👥'], ['/productos', 'Inventario', '📦']];
+  const extras = admin ? [['/compras', 'Compras', '🚚'], ['/reportes', 'Reportes', '📊'], ['/ajustes', 'Ajustes', '⚙️']] : [];
+  const links = [...principales, ...extras];
 
   return (
     <Sesion.Provider value={{ session, perfil, admin }}>
       <header className="barra">
         <img src={import.meta.env.BASE_URL + "logo-marca.jpg"} alt="Mimol" className="logo" />
         <nav>{links.map(([to, t]) => <NavLink key={to} to={to} end>{t}</NavLink>)}</nav>
-        <button className="sec" onClick={() => supabase.auth.signOut()}>Salir</button>
+        <button className="sec salir" onClick={() => supabase.auth.signOut()}>Salir</button>
       </header>
+      {/* Menú flotante inferior (solo celular) */}
+      <nav className="menu-movil">
+        {principales.map(([to, t, i]) => (
+          <NavLink key={to} to={to} end><span aria-hidden="true">{i}</span>{t}</NavLink>
+        ))}
+        <button type="button" className={masAbierto ? 'active' : ''} onClick={() => setMasAbierto(!masAbierto)}>
+          <span aria-hidden="true">☰</span>Más
+        </button>
+      </nav>
+      {masAbierto && (
+        <div className="menu-mas" onClick={() => setMasAbierto(false)}>
+          <div onClick={(e) => e.stopPropagation()}>
+            {extras.map(([to, t, i]) => <NavLink key={to} to={to}><span aria-hidden="true">{i}</span>{t}</NavLink>)}
+            <button type="button" className="sec" onClick={() => supabase.auth.signOut()}>Salir</button>
+          </div>
+        </div>
+      )}
       <main>
         <Routes>
           <Route path="/" element={<Caja />} />

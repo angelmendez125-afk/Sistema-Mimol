@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { supabase, RD, q } from '../supabase.js';
 import { useSesion } from '../App.jsx';
 
-const vacio = { id: null, nombre: '', telefono: '', correo: '', documento: '', limite_credito: 0, notas: '' };
+const vacio = { id: null, nombre: '', telefono: '', correo: '', documento: '', limite_credito: 0, descuento_pct: 0, tipo_precio: 'consumidor', notas: '' };
 const wa = (tel) => { const t = (tel || '').replace(/\D/g, ''); return t.length === 10 ? '1' + t : t; };
 
 export default function Clientes() {
@@ -83,6 +83,8 @@ export default function Clientes() {
             <div className="kpi"><span>Saldo pendiente</span><b>{RD(detalle.saldo)}</b></div>
             <div className="kpi"><span>Límite de crédito</span><b>{Number(detalle.limite_credito) ? RD(detalle.limite_credito) : 'Sin límite'}</b></div>
             <div className="kpi"><span>Total abonado</span><b>{RD(detalle.total_abonos)}</b></div>
+            <div className="kpi"><span>Descuento y precio</span><b>{Number(detalle.cli.descuento_pct) ? `${Number(detalle.cli.descuento_pct)}%` : 'Sin descuento'}</b>
+              <span>{detalle.cli.tipo_precio === 'vendedor' ? 'Precio de vendedor' : 'Precio de consumidor'}</span></div>
           </div>
           {Number(detalle.saldo) > 0 && (
             <form className="fila" style={{ marginTop: 12 }} onSubmit={registrarAbono}>
@@ -109,10 +111,11 @@ export default function Clientes() {
 
       <div className="tarjeta tabla">
         <table>
-          <thead><tr><th>Cliente</th><th>Teléfono</th><th className="num">Saldo</th><th>Deuda desde</th><th></th></tr></thead>
+          <thead><tr><th>Cliente</th><th>Teléfono</th><th>Desc.</th><th className="num">Saldo</th><th>Deuda desde</th><th></th></tr></thead>
           <tbody>{lista.map((c) => (
             <tr key={c.cliente_id}>
-              <td>{c.nombre}</td><td>{c.telefono}</td>
+              <td>{c.nombre}{c.tipo_precio === 'vendedor' && <> <span className="etiqueta">Vendedor</span></>}</td><td>{c.telefono}</td>
+              <td>{Number(c.descuento_pct) ? `${Number(c.descuento_pct)}%` : ''}</td>
               <td className="num">{Number(c.saldo) > 0 ? <b>{RD(c.saldo)}</b> : RD(0)}</td>
               <td>{Number(c.saldo) > 0 && c.primera_venta_pendiente ? new Date(c.primera_venta_pendiente).toLocaleDateString('es-DO') : ''}</td>
               <td><button className="mini sec" onClick={() => verDetalle(c)}>Ver</button></td>
@@ -132,6 +135,14 @@ export default function Clientes() {
             <label>Correo<input type="email" value={form.correo || ''} onChange={(e) => setForm({ ...form, correo: e.target.value })} /></label>
             <label>Límite de crédito (0 = sin límite)<input type="number" min="0" value={form.limite_credito} onChange={(e) => setForm({ ...form, limite_credito: e.target.value })} /></label>
           </div>
+          <div className="fila">
+            <label>Descuento automático %<input type="number" min="0" max="100" step="0.5" value={form.descuento_pct}
+              onChange={(e) => setForm({ ...form, descuento_pct: e.target.value })} /></label>
+            <label>Precio que se le cobra<select value={form.tipo_precio} onChange={(e) => setForm({ ...form, tipo_precio: e.target.value })}>
+              <option value="consumidor">Consumidor</option><option value="vendedor">Vendedor (revendedor)</option>
+            </select></label>
+          </div>
+          <small>El descuento se aplica solo a todos los productos cuando se le factura.</small>
           <label>Notas<textarea value={form.notas || ''} onChange={(e) => setForm({ ...form, notas: e.target.value })} /></label>
           {error && <div className="error">{error}</div>}
           <div className="fila"><button type="button" className="sec" onClick={() => dlg.current.close()}>Cancelar</button><button>Guardar</button></div>

@@ -46,3 +46,41 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .ok { color: var(--verde-2); }
 dialog { border: 0; border-radius: 12px; padding: 20px; max-width: 520px; width: calc(100% - 32px); }
 dialog::backdrop { background: rgba(0,0,0,.35); }
+
+/* ───── Menú flotante inferior en celular ───── */
+.menu-movil, .menu-mas { display: none; }
+@media (max-width: 700px) {
+  .barra nav, .barra .salir { display: none; }
+  .barra { justify-content: center; }
+  main { padding-bottom: calc(140px + env(safe-area-inset-bottom)); }
+  .menu-movil {
+    display: grid; grid-template-columns: repeat(5, 1fr);
+    position: fixed; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); z-index: 20;
+    background: var(--verde); border-radius: 16px; padding: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.25);
+  }
+  .menu-movil a, .menu-movil button {
+    display: grid; justify-items: center; gap: 2px; padding: 6px 2px; border-radius: 12px;
+    color: #e8f0e6; text-decoration: none; font-size: .72rem; font-weight: 600; background: none; border: 0;
+  }
+  .menu-movil span { font-size: 1.25rem; line-height: 1; }
+  .menu-movil a.active, .menu-movil button.active { background: rgba(255,255,255,.18); color: #fff; }
+  .menu-mas { display: block; position: fixed; inset: 0; z-index: 19; background: rgba(0,0,0,.3); }
+  .menu-mas > div {
+    position: absolute; right: 8px; bottom: calc(84px + env(safe-area-inset-bottom)); min-width: 200px;
+    background: var(--papel); border-radius: 14px; padding: 8px; display: grid; gap: 4px; box-shadow: 0 6px 20px rgba(0,0,0,.25);
+  }
+  .menu-mas a { display: flex; gap: 10px; padding: 10px 12px; border-radius: 10px; color: var(--verde); text-decoration: none; font-weight: 600; }
+  .menu-mas a.active { background: #e5f4e4; }
+  .caja aside { position: static !important; }
+}
+.fila > .selector { display: flex; gap: 4px; flex: 0 0 auto; min-width: 0; }
+.fila > h2 { min-width: 0; }
+.selector button { padding: 6px 10px; font-size: .82rem; }
+.ir-venta { display: none; }
+@media (max-width: 700px) {
+  .ir-venta {
+    display: block; position: fixed; left: 16px; right: 16px; bottom: calc(86px + env(safe-area-inset-bottom)); z-index: 15;
+    background: var(--terracota); color: white; text-align: center; padding: 10px; border-radius: 12px; font-weight: 700;
+    text-decoration: none; box-shadow: 0 4px 14px rgba(0,0,0,.2);
+  }
+}

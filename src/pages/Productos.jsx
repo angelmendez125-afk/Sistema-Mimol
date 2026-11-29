@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase, RD, q } from '../supabase.js';
 import { useSesion } from '../App.jsx';
 
-const vacio = { id: null, codigo: '', nombre: '', categoria_id: '', linea_id: '', precio: 0, costo: 0, minimo: 0, aplica_itbis: true, activo: true };
+const vacio = { id: null, codigo: '', nombre: '', categoria_id: '', linea_id: '', precio: 0, precio_consumidor: '', costo: 0, minimo: 0, aplica_itbis: true, activo: true };
 
 export default function Productos() {
   const { admin } = useSesion();
@@ -19,7 +19,7 @@ export default function Productos() {
 
   async function cargar() {
     const [p, c, l] = await Promise.all([
-      q(supabase.from('productos').select('*, categorias(nombre), lineas(nombre)').order('nombre')),
+      q(supabase.from('productos_precios').select('*, categorias(nombre), lineas(nombre)').order('nombre')),
       q(supabase.from('categorias').select('*').order('nombre')),
       q(supabase.from('lineas').select('*').order('nombre')),
     ]);
@@ -35,12 +35,14 @@ export default function Productos() {
 
   const valor = lista.reduce((s, p) => s + Math.max(Number(p.existencia), 0) * Number(p.costo), 0);
 
-  function abrir(p) { setError(''); setForm(p ? { ...vacio, ...p, linea_id: p.linea_id || '' } : vacio); dlg.current.showModal(); }
+  function abrir(p) { setError(''); setForm(p ? { ...vacio, ...p, linea_id: p.linea_id || '', precio_consumidor: p.precio_consumidor ?? '' } : vacio); dlg.current.showModal(); }
 
   async function guardar(e) {
     e.preventDefault();
-    const { id, categorias: _c, lineas: _l, existencia: _e, creado_en: _f, ...datos } = form;
+    const { id, categorias: _c, lineas: _l, existencia: _e, creado_en: _f, precio_vendedor: _pv,
+      precio_venta_consumidor: _pc, tiene_dos_precios: _t, ...datos } = form;
     datos.linea_id = datos.linea_id || null; datos.codigo = datos.codigo || null;
+    datos.precio_consumidor = datos.precio_consumidor === '' || datos.precio_consumidor === null ? null : Number(datos.precio_consumidor);
     try {
       await q(id ? supabase.from('productos').update(datos).eq('id', id) : supabase.from('productos').insert(datos));
       dlg.current.close(); cargar();
@@ -56,6 +58,10 @@ export default function Productos() {
   }
 
   const lineasCat = lineas.filter((l) => l.categoria_id === form.categoria_id);
+  const linSel = lineas.find((l) => l.id === form.linea_id);
+  const catSel = categorias.find((c) => c.id === form.categoria_id);
+  const recargoCat = Number(linSel?.recargo_consumidor ?? catSel?.recargo_consumidor ?? 0);
+  const baseCat = linSel?.base_consumidor || catSel?.base_consumidor || 'precio';
 
   return (
     <div>
@@ -77,14 +83,15 @@ export default function Productos() {
       {error && <p className="error">{error}</p>}
       <div className="tarjeta tabla">
         <table>
-          <thead><tr><th>Código</th><th>Producto</th><th>Categoría</th><th className="num">Precio</th>{admin && <th className="num">Costo</th>}<th className="num">Exist.</th><th className="num">Mín.</th><th></th></tr></thead>
+          <thead><tr><th>Código</th><th>Producto</th><th>Categoría</th><th className="num">Precio consumidor</th><th className="num">Precio vendedor</th>{admin && <th className="num">Costo</th>}<th className="num">Exist.</th><th className="num">Mín.</th><th></th></tr></thead>
           <tbody>
             {lista.map((p) => (
               <tr key={p.id} style={{ opacity: p.activo ? 1 : 0.5 }}>
                 <td>{p.codigo}</td>
                 <td>{p.nombre}</td>
                 <td>{p.categorias?.nombre}{p.lineas ? ` · ${p.lineas.nombre}` : ''}</td>
-                <td className="num">{RD(p.precio)}</td>
+                <td className="num">{RD(p.precio_venta_consumidor)}</td>
+                <td className="num">{p.tiene_dos_precios ? RD(p.precio_vendedor) : '—'}</td>
                 {admin && <td className="num">{Number(p.costo) ? RD(p.costo) : <span className="etiqueta aviso">Sin costo</span>}</td>}
                 <td className="num">{Number(p.existencia) < Number(p.minimo)
                   ? <span className="etiqueta alerta">{Number(p.existencia)}</span> : Number(p.existencia)}</td>
@@ -118,10 +125,13 @@ export default function Productos() {
               </select></label>}
           </div>
           <div className="fila">
-            <label>Precio<input type="number" step="0.01" min="0" value={form.precio} onChange={(e) => setForm({ ...form, precio: e.target.value })} /></label>
+            <label>{recargoCat ? 'Precio vendedor' : 'Precio'}<input type="number" step="0.01" min="0" value={form.precio} onChange={(e) => setForm({ ...form, precio: e.target.value })} /></label>
             <label>Costo<input type="number" step="0.01" min="0" value={form.costo} onChange={(e) => setForm({ ...form, costo: e.target.value })} /></label>
             <label>Mínimo<input type="number" min="0" value={form.minimo} onChange={(e) => setForm({ ...form, minimo: e.target.value })} /></label>
           </div>
+          {!!recargoCat && <label>Precio consumidor fijo (vacío = {baseCat === 'costo' ? 'costo' : 'precio vendedor'} + {+recargoCat.toFixed(2)}% automático)
+            <input type="number" step="0.01" min="0" value={form.precio_consumidor} placeholder={`Automático: ${RD(Number((baseCat === 'costo' ? form.costo : form.precio) || 0) * (1 + recargoCat / 100))} aprox.`}
+              onChange={(e) => setForm({ ...form, precio_consumidor: e.target.value })} /></label>}
           <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" style={{ width: 'auto' }} checked={form.aplica_itbis} onChange={(e) => setForm({ ...form, aplica_itbis: e.target.checked })} />Lleva ITBIS (cuando se active)</label>
           <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" style={{ width: 'auto' }} checked={form.activo} onChange={(e) => setForm({ ...form, activo: e.target.checked })} />Activo</label>
           {!form.id && <small>La existencia inicial se carga en Compras (entrada de mercancía).</small>}

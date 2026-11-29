@@ -15,7 +15,7 @@ export default function Ajustes() {
     const [c, u, cat, s] = await Promise.all([
       q(supabase.from('configuracion').select('*').single()),
       q(supabase.rpc('usuarios_con_correo')),
-      q(supabase.from('categorias').select('*, categoria_reparto(porcentaje, socias(nombre)), lineas(nombre)').order('nombre')),
+      q(supabase.from('categorias').select('*, categoria_reparto(porcentaje, socias(nombre)), lineas(id, nombre, recargo_consumidor, base_consumidor)').order('nombre')),
       q(supabase.from('socias').select('*').eq('activa', true).order('nombre')),
     ]);
     setCfg(c); setUsuarios(u); setCategorias(cat); setSocias(s);
@@ -36,6 +36,12 @@ export default function Ajustes() {
 
   const cambiarUsuario = (u, campo, valor) => run(async () => {
     await q(supabase.from('perfiles').update({ [campo]: valor }).eq('id', u.id)); await cargar(); ok('Usuario actualizado.');
+  });
+
+  // Regla del precio de consumidor, en una categoría o en una línea (la de la línea manda).
+  const guardarRegla = (tabla, fila, cambios) => run(async () => {
+    await q(supabase.from(tabla).update(cambios).eq('id', fila.id)); await cargar();
+    ok(`${fila.nombre}: regla de precio de consumidor guardada.`);
   });
 
   const suma = Object.values(nuevaCat.reparto).reduce((s, v) => s + Number(v || 0), 0);
@@ -67,6 +73,8 @@ export default function Ajustes() {
           <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" style={{ width: 'auto' }} checked={cfg.itbis_activo} onChange={(e) => setCfg({ ...cfg, itbis_activo: e.target.checked })} />Cobrar ITBIS (activar al registrarse en la DGII)</label>
           <label>Tasa ITBIS %<input type="number" value={cfg.tasa_itbis} onChange={(e) => setCfg({ ...cfg, tasa_itbis: e.target.value })} /></label>
         </div>
+        <label>Redondear precio de consumidor hacia arriba a múltiplos de RD$
+          <input type="number" min="1" step="1" value={cfg.redondeo_precio} onChange={(e) => setCfg({ ...cfg, redondeo_precio: e.target.value })} style={{ maxWidth: 120 }} /></label>
         <button style={{ justifySelf: 'start' }}>Guardar</button>
       </form>
 
@@ -92,10 +100,15 @@ export default function Ajustes() {
       <div className="tarjeta tabla">
         <h2>Categorías y reparto</h2>
         <table>
-          <thead><tr><th>Categoría</th><th>Líneas</th><th>Reparto</th></tr></thead>
-          <tbody>{categorias.map((c) => (
-            <tr key={c.id}><td>{c.nombre}</td><td>{c.lineas.map((l) => l.nombre).join(', ') || '—'}</td>
-              <td>{c.categoria_reparto.map((r) => `${r.socias.nombre} ${+r.porcentaje}%`).join(' · ')}</td></tr>))}</tbody>
+          <thead><tr><th>Categoría / línea</th><th>Reparto</th><th>Precio de consumidor</th></tr></thead>
+          <tbody>{categorias.flatMap((c) => [
+            <tr key={c.id}><td><b>{c.nombre}</b></td>
+              <td>{c.categoria_reparto.map((r) => `${r.socias.nombre} ${+r.porcentaje}%`).join(' · ')}</td>
+              <td><Regla fila={c} heredada={false} onGuardar={(cambios) => guardarRegla('categorias', c, cambios)} /></td></tr>,
+            ...c.lineas.map((l) => (
+              <tr key={l.id}><td style={{ paddingLeft: 24 }}>↳ {l.nombre}</td><td></td>
+                <td><Regla fila={l} heredada onGuardar={(cambios) => guardarRegla('lineas', l, cambios)} /></td></tr>)),
+          ])}</tbody>
         </table>
         <form className="fila" onSubmit={crearCategoria} style={{ marginTop: 12 }}>
           <label>Nueva categoría<input required value={nuevaCat.nombre} onChange={(e) => setNuevaCat({ ...nuevaCat, nombre: e.target.value })} /></label>
@@ -105,6 +118,26 @@ export default function Ajustes() {
           <button disabled={suma !== 100}>Crear ({suma}%)</button>
         </form>
       </div>
+    </div>
+  );
+}
+
+function Regla({ fila, heredada, onGuardar }) {
+  const [pct, setPct] = useState(fila.recargo_consumidor ?? '');
+  const [base, setBase] = useState(fila.base_consumidor || (heredada ? '' : 'precio'));
+  const cambiado = String(pct) !== String(fila.recargo_consumidor ?? '') || base !== (fila.base_consumidor || (heredada ? '' : 'precio'));
+  const factor = pct === '' ? null : 1 + Number(pct) / 100;
+  return (
+    <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+      <select value={base} onChange={(e) => setBase(e.target.value)} style={{ maxWidth: 170 }}>
+        {heredada && <option value="">Igual que la categoría</option>}
+        <option value="precio">Precio vendedor +</option>
+        <option value="costo">Costo +</option>
+      </select>
+      <input type="number" min="0" step="0.01" style={{ maxWidth: 100 }} value={pct} placeholder={heredada ? 'Heredado' : 'Un precio'}
+        onChange={(e) => setPct(e.target.value)} />%
+      {factor && <small>(×{factor.toFixed(4)})</small>}
+      {cambiado && <button type="button" className="mini" onClick={() => onGuardar({ recargo_consumidor: pct === '' ? null : Number(pct), base_consumidor: base || null })}>Guardar</button>}
     </div>
   );
 }
