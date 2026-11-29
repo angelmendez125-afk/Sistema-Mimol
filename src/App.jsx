@@ -42,7 +42,7 @@ export default function App() {
   return (
     <Sesion.Provider value={{ session, perfil, admin }}>
       <header className="barra">
-        <img src="/logo-marca.jpg" alt="Mimol" className="logo" />
+        <img src={import.meta.env.BASE_URL + "logo-marca.jpg"} alt="Mimol" className="logo" />
         <nav>{links.map(([to, t]) => <NavLink key={to} to={to} end>{t}</NavLink>)}</nav>
         <button className="sec" onClick={() => supabase.auth.signOut()}>Salir</button>
       </header>

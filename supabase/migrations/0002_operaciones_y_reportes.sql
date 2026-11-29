@@ -123,8 +123,12 @@ declare f text;
 begin
   foreach f in array array['usuarios_con_correo()','reporte_periodo(date, date)','anular_venta(uuid, text)',
     'ajustar_inventario(uuid, numeric, text)','registrar_venta(jsonb, tipo_pago, uuid, numeric, text)',
+    'registrar_compra(jsonb, text, text)','crear_perfil_nuevo_usuario()'] loop
+    execute format('revoke execute on function %s from public, anon, authenticated', f);
+  end loop;
+  foreach f in array array['usuarios_con_correo()','reporte_periodo(date, date)','anular_venta(uuid, text)',
+    'ajustar_inventario(uuid, numeric, text)','registrar_venta(jsonb, tipo_pago, uuid, numeric, text)',
     'registrar_compra(jsonb, text, text)'] loop
-    execute format('revoke execute on function %s from public, anon', f);
     execute format('grant execute on function %s to authenticated', f);
   end loop;
 end $$;

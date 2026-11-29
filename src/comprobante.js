@@ -4,7 +4,7 @@ import { supabase, RD } from './supabase.js';
 let logoCache = null;
 async function logo() {
   if (logoCache) return logoCache;
-  const blob = await (await fetch('/logo-marca.jpg')).blob();
+  const blob = await (await fetch(import.meta.env.BASE_URL + 'logo-marca.jpg')).blob();
   logoCache = await new Promise((r) => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); });
   return logoCache;
 }
