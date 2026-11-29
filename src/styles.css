@@ -168,3 +168,12 @@ dialog.cobro { width: min(440px, calc(100vw - 32px)); }
 .cobro-monto { font-size: 1.5rem; padding: 10px 12px; text-align: right; }
 .cobro-resultado { font-size: 1.15rem; text-align: center; }
 .cobro-botones button { flex: 1; padding: 12px; font-size: 1.05rem; }
+
+/* Búsqueda fija arriba en celular/tableta para seguir agregando sin subir toda la lista */
+@media (max-width: 860px) {
+  .caja-buscador { position: sticky; top: var(--alto-barra, 0px); z-index: 4; background: var(--crema); padding: 8px 0; margin: -8px 0 4px !important; }
+}
+.ir-buscar { background: var(--verde) !important; }
+.cobro-cliente { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 8px 12px; border: 1px solid var(--linea); border-radius: 10px; }
+.cobro-cliente span { color: var(--gris); font-size: .9rem; }
+.cobro-cliente b { text-align: right; overflow-wrap: anywhere; }
