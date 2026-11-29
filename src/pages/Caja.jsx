@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase, RD, q } from '../supabase.js';
 import { imprimir, compartir, descargar } from '../comprobante.js';
 
@@ -9,6 +9,12 @@ export default function Caja() {
   const [busca, setBusca] = useState('');
   const [cat, setCat] = useState('');
   const [carrito, setCarrito] = useState([]);
+  const listaVenta = useRef(), cantidadAntes = useRef(0);
+  // Al agregar un producto nuevo, la lista de la venta baja hasta él.
+  useEffect(() => {
+    if (carrito.length > cantidadAntes.current && listaVenta.current) listaVenta.current.scrollTop = listaVenta.current.scrollHeight;
+    cantidadAntes.current = carrito.length;
+  }, [carrito.length]);
   const [cliente, setCliente] = useState('');
   const [pago, setPago] = useState('efectivo');
   const [tipoPrecio, setTipoPrecio] = useState('consumidor');
@@ -140,7 +146,7 @@ export default function Caja() {
           Ver venta · {carrito.reduce((s, x) => s + x.cantidad, 0)} art. · {RD(total)}
         </a>
       )}
-      <aside id="venta-actual" className="tarjeta" style={{ alignSelf: 'start', position: 'sticky', top: 80 }}>
+      <aside id="venta-actual" className="tarjeta venta">
         <div className="fila" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
           <h2 style={{ margin: 0 }}>Venta actual</h2>
           <div className="selector" role="group" aria-label="Tipo de precio">
@@ -159,22 +165,25 @@ export default function Caja() {
           </div>
         )}
         {!carrito.length && !ultima && <p style={{ color: 'var(--gris)' }}>Toca un producto para agregarlo.</p>}
-        {carrito.map((x) => (
-          <div key={x.id} style={{ borderBottom: '1px solid var(--linea)', padding: '8px 0' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span>{x.nombre}</span><b>{RD(x.cantidad * x.precio - descLinea(x))}</b>
+        {!!carrito.length && <div className="venta-lista" ref={listaVenta}>
+          {carrito.map((x) => (
+            <div key={x.id} className="venta-item">
+              <span className="venta-nombre" title={x.nombre}>{x.nombre}</span>
+              <input type="number" min="0" step="1" aria-label="Cantidad" value={x.cantidad} onChange={(e) => cambiar(x.id, 'cantidad', e.target.value)} />
+              <span className="venta-x">×</span>
+              <input type="number" min="0" step="0.01" aria-label="Precio" value={x.precio} onChange={(e) => cambiar(x.id, 'precio', e.target.value)} />
+              <b className="venta-importe">{RD(x.cantidad * x.precio - descLinea(x))}</b>
+              <button className="mini sec venta-quitar" title="Quitar" aria-label={'Quitar ' + x.nombre} onClick={() => cambiar(x.id, 'cantidad', 0)}>✕</button>
+              {(pctCliente > 0 || x.cantidad > x.existencia) && <div className="venta-avisos">
+                {pctCliente > 0 && <span className="etiqueta">Desc. {pctCliente}%: -{RD(descLinea(x))}</span>}
+                {x.cantidad > x.existencia && <span className="etiqueta aviso">Solo hay {x.existencia} en inventario</span>}
+              </div>}
             </div>
-            <div className="fila" style={{ marginTop: 4 }}>
-              <label>Cant.<input type="number" min="0" step="1" value={x.cantidad} onChange={(e) => cambiar(x.id, 'cantidad', e.target.value)} /></label>
-              <label>Precio<input type="number" min="0" step="0.01" value={x.precio} onChange={(e) => cambiar(x.id, 'precio', e.target.value)} /></label>
-              <button className="mini sec" style={{ flex: 0 }} onClick={() => cambiar(x.id, 'cantidad', 0)}>Quitar</button>
-            </div>
-            {pctCliente > 0 && <span className="etiqueta">Descuento cliente {pctCliente}%: -{RD(descLinea(x))}</span>}
-            {x.cantidad > x.existencia && <span className="etiqueta aviso">Solo hay {x.existencia} en inventario</span>}
-          </div>
-        ))}
+          ))}
+        </div>}
         {!!carrito.length && (
-          <div style={{ display: 'grid', gap: 10, marginTop: 12 }}>
+          <div className="venta-pie">
+            <div className="venta-resumen">{carrito.length} productos · {carrito.reduce((s, x) => s + Number(x.cantidad), 0)} unidades</div>
             <div className="fila">
               <label>Forma de pago
                 <select value={pago} onChange={(e) => setPago(e.target.value)}>
