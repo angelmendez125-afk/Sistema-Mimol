@@ -82,6 +82,7 @@ export default function Caja() {
   const subtotal = bruto - descClientes;
   const total = Math.max(subtotal - Number(descuento || 0), 0);
   const sinStock = carrito.filter((x) => x.cantidad > x.existencia);
+  const enVenta = Object.fromEntries(carrito.map((x) => [x.id, Number(x.cantidad)]));
   const excedeCredito = pago === 'credito' && clienteSel && Number(clienteSel.limite_credito) > 0 &&
     Number(clienteSel.saldo) + total - Number(abono.monto || 0) > Number(clienteSel.limite_credito);
 
@@ -131,7 +132,8 @@ export default function Caja() {
         </div>
         <div className="rejilla">
           {lista.map((p) => (
-            <button key={p.id} className="producto" onClick={() => agregar(p)}>
+            <button key={p.id} className={'producto' + (enVenta[p.id] ? ' en-venta' : '')} onClick={() => agregar(p)}>
+              {!!enVenta[p.id] && <span className="cant-venta" aria-label={`${enVenta[p.id]} en la venta`}>{enVenta[p.id]}</span>}
               <span>{p.nombre}<small>{p.lineas?.nombre || ''} · Exist. {Number(p.existencia)}
                 {p.tiene_dos_precios && <> · {tipoPrecio === 'vendedor' ? 'Consumidor' : 'Vendedor'} {RD(precioDe(p, tipoPrecio === 'vendedor' ? 'consumidor' : 'vendedor'))}</>}</small></span>
               <b>{RD(precioDe(p))}</b>
@@ -168,38 +170,33 @@ export default function Caja() {
         {!!carrito.length && <div className="venta-lista" ref={listaVenta}>
           {carrito.map((x) => (
             <div key={x.id} className="venta-item">
-              <span className="venta-nombre" title={x.nombre}>{x.nombre}</span>
-              <input type="number" min="0" step="1" aria-label="Cantidad" value={x.cantidad} onChange={(e) => cambiar(x.id, 'cantidad', e.target.value)} />
-              <span className="venta-x">×</span>
-              <input type="number" min="0" step="0.01" aria-label="Precio" value={x.precio} onChange={(e) => cambiar(x.id, 'precio', e.target.value)} />
-              <b className="venta-importe">{RD(x.cantidad * x.precio - descLinea(x))}</b>
+              <span className="venta-nombre" title={x.nombre}>{x.nombre}
+                {x.cantidad > x.existencia && <small className="venta-aviso">Solo hay {x.existencia}</small>}</span>
+              <input type="number" min="0" step="1" aria-label="Cantidad" title="Cantidad" value={x.cantidad}
+                className={x.cantidad > x.existencia ? 'sin-stock' : ''} onChange={(e) => cambiar(x.id, 'cantidad', e.target.value)} />
+              <input type="number" min="0" step="0.01" aria-label="Precio" title="Precio unitario" value={x.precio} onChange={(e) => cambiar(x.id, 'precio', e.target.value)} />
+              <b className="venta-importe" title={pctCliente > 0 ? `Incluye descuento de ${pctCliente}%: -${RD(descLinea(x))}` : ''}>{RD(x.cantidad * x.precio - descLinea(x))}</b>
               <button className="mini sec venta-quitar" title="Quitar" aria-label={'Quitar ' + x.nombre} onClick={() => cambiar(x.id, 'cantidad', 0)}>✕</button>
-              {(pctCliente > 0 || x.cantidad > x.existencia) && <div className="venta-avisos">
-                {pctCliente > 0 && <span className="etiqueta">Desc. {pctCliente}%: -{RD(descLinea(x))}</span>}
-                {x.cantidad > x.existencia && <span className="etiqueta aviso">Solo hay {x.existencia} en inventario</span>}
-              </div>}
             </div>
           ))}
         </div>}
         {!!carrito.length && (
           <div className="venta-pie">
-            <div className="venta-resumen">{carrito.length} productos · {carrito.reduce((s, x) => s + Number(x.cantidad), 0)} unidades</div>
-            <div className="fila">
+            <div className="venta-campos">
               <label>Forma de pago
                 <select value={pago} onChange={(e) => setPago(e.target.value)}>
                   <option value="efectivo">Efectivo</option><option value="tarjeta">Tarjeta</option>
                   <option value="transferencia">Transferencia</option><option value="credito">Crédito</option>
                 </select>
               </label>
-              <label>Descuento adicional<input type="number" min="0" value={descuento} onChange={(e) => setDescuento(e.target.value)} /></label>
+              <label>Descuento<input type="number" min="0" value={descuento} placeholder="0" onChange={(e) => setDescuento(e.target.value)} /></label>
+              {pago === 'efectivo' && (
+                <label>Recibido<input type="number" min="0" value={recibido} onChange={(e) => setRecibido(e.target.value)} /></label>
+              )}
             </div>
-            {pago === 'efectivo' && (
-              <label>Recibido<input type="number" min="0" value={recibido} onChange={(e) => setRecibido(e.target.value)} />
-                {recibido !== '' && (Number(recibido) >= total
-                  ? <span className="ok">Devuelta: <b>{RD(Number(recibido) - total)}</b></span>
-                  : <span className="error">Faltan: <b>{RD(total - Number(recibido))}</b></span>)}
-              </label>
-            )}
+            {pago === 'efectivo' && recibido !== '' && (Number(recibido) >= total
+              ? <span className="ok">Devuelta: <b>{RD(Number(recibido) - total)}</b></span>
+              : <span className="error">Faltan: <b>{RD(total - Number(recibido))}</b></span>)}
             {pago === 'credito' && (
               <div className="fila">
                 <label>Abono inicial (opcional)<input type="number" min="0" step="0.01" value={abono.monto} placeholder="0"
@@ -212,11 +209,10 @@ export default function Caja() {
               </div>
             )}
             {excedeCredito && <span className="etiqueta alerta">Supera el límite de crédito de {RD(clienteSel.limite_credito)}</span>}
-            {!!sinStock.length && <span className="etiqueta aviso">Hay productos sin existencia suficiente; el inventario quedará negativo.</span>}
             {descClientes > 0 && <div style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span>Desc. cliente ({pctCliente}%)</span><b style={{ whiteSpace: 'nowrap' }}>-{RD(descClientes)}</b></div>}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span>Total</span><span className="total">{RD(total)}</span>
+              <span>Total <small style={{ color: 'var(--gris)' }}>· {carrito.length} prod. · {carrito.reduce((s, x) => s + Number(x.cantidad), 0)} u.</small></span><span className="total">{RD(total)}</span>
             </div>
             {error && <div className="error">{error}</div>}
             <button onClick={cobrar} disabled={guardando}>{guardando ? 'Guardando…' : 'Cobrar'}</button>
