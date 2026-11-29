@@ -220,19 +220,19 @@ export default function Caja() {
     <div className="caja">
       <section>
         <div className="tarjeta fila" style={{ marginBottom: 12, alignItems: 'center' }}>
-          <label style={{ flex: 2 }}>1. Cliente de esta venta
+          <label style={{ flex: 2 }}><span>1. Cliente de esta venta<kbd className="tecla">F3</kbd></span>
             <select id="caja-cliente" value={cliente} onChange={(e) => elegirCliente(e.target.value)}>
               <option value="">Consumidor final</option>
               {clientes.map((c) => <option key={c.cliente_id} value={c.cliente_id}>{c.nombre}{c.tipo_precio === 'vendedor' ? ' · vendedor' : ''}{Number(c.descuento_pct) > 0 ? ` · ${Number(c.descuento_pct)}% desc.` : ''}{Number(c.saldo) > 0 ? ` (debe ${RD(c.saldo)})` : ''}</option>)}
             </select>
           </label>
-          <span className={'etiqueta' + (tipoPrecio === 'vendedor' ? ' aviso' : '')} style={{ flex: 0, whiteSpace: 'nowrap', fontSize: '.85rem', padding: '6px 10px' }}>
+          <span className={'etiqueta' + (tipoPrecio === 'vendedor' ? ' aviso' : '')} style={{ flex: '0 0 auto', minWidth: 0, whiteSpace: 'nowrap', fontSize: '.85rem', padding: '6px 10px' }}>
             Precios de {tipoPrecio === 'vendedor' ? 'vendedor' : 'consumidor'}{pctCliente > 0 ? ` · ${pctCliente}% desc.` : ''}
           </span>
           <button type="button" className="sec" style={{ flex: '0 0 auto', minWidth: 0, whiteSpace: 'nowrap' }}
             onClick={abrirPendientes}>
             Pendientes{pendientes.length ? ` (${pendientes.length})` : ''}<kbd className="tecla">F7</kbd></button>
-          <button type="button" className="sec ayuda-teclas" title="Atajos de teclado (F1)" onClick={() => dlgAyuda.current.showModal()}>⌨</button>
+          <button type="button" className="sec ayuda-teclas" title="Atajos de teclado (F1)" onClick={() => dlgAyuda.current.showModal()}>⌨<kbd className="tecla">F1</kbd></button>
         </div>
         <div className="fila" style={{ marginBottom: 12 }}>
           <Busqueda id="caja-buscar" placeholder="Buscar producto o escanear código… (F2)" value={busca} onChange={setBusca} autoFocus
@@ -311,7 +311,7 @@ export default function Caja() {
         {!!carrito.length && (
           <div className="venta-pie">
             <div className="venta-campos">
-              <label>Forma de pago
+              <label><span>Forma de pago<kbd className="tecla">F4</kbd></span>
                 <select id="caja-pago" value={pago} onChange={(e) => setPago(e.target.value)}>
                   <option value="efectivo">Efectivo</option><option value="tarjeta">Tarjeta</option>
                   <option value="transferencia">Transferencia</option><option value="credito">Crédito</option>
@@ -319,7 +319,7 @@ export default function Caja() {
               </label>
               <label>Descuento<input type="number" min="0" value={descuento} placeholder="0" onChange={(e) => setDescuento(e.target.value)} /></label>
               {pago === 'efectivo' && (
-                <label>Recibido<input id="caja-recibido" type="number" min="0" value={recibido} onChange={(e) => setRecibido(e.target.value)} /></label>
+                <label><span>Recibido<kbd className="tecla">F6</kbd></span><input id="caja-recibido" type="number" min="0" value={recibido} onChange={(e) => setRecibido(e.target.value)} /></label>
               )}
             </div>
             {pago === 'efectivo' && recibido !== '' && (Number(recibido) >= total

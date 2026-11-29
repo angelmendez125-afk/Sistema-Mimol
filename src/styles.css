@@ -157,3 +157,4 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
   border-radius: 50%; background: #ece6d8; color: var(--tinta); font-size: .85rem; line-height: 1;
 }
 .borrar-busqueda:hover { background: var(--terracota); color: white; }
+.venta-campos .tecla { font-size: .6rem; margin-left: 4px; }
