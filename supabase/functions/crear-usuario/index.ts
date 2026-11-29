@@ -26,8 +26,9 @@ Deno.serve(async (req) => {
     email: correo, password: clave, email_confirm: true, user_metadata: { nombre },
   });
   if (error) return responder({ error: error.message }, 400);
-  if (rol === 'administradora') {
-    await admin.from('perfiles').update({ rol: 'administradora' }).eq('id', data.user.id);
-  }
+  // El perfil nace inactivo (ver crear_perfil_nuevo_usuario); aquí se activa con su rol.
+  await admin.from('perfiles')
+    .update({ activo: true, rol: rol === 'administradora' ? 'administradora' : 'cajera', nombre: nombre || correo })
+    .eq('id', data.user.id);
   return responder({ id: data.user.id });
 });

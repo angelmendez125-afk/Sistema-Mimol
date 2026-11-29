@@ -192,7 +192,7 @@ create table movimientos_inventario (
 -- Reparto vigente de un producto (excepción o el de su categoría).
 create or replace function reparto_producto(p_producto uuid)
 returns table (socia_id uuid, porcentaje numeric)
-language sql stable as $$
+language sql stable set search_path = public as $$
   select pr.socia_id, pr.porcentaje from producto_reparto pr where pr.producto_id = p_producto
   union all
   select cr.socia_id, cr.porcentaje
@@ -339,20 +339,20 @@ begin
     'producto_reparto','clientes','configuracion','ventas','venta_detalle','venta_detalle_reparto',
     'abonos','compras','compra_detalle','movimientos_inventario'] loop
     execute format('alter table %I enable row level security', t);
-    execute format('create policy lectura on %I for select using (es_usuario())', t);
+    execute format('create policy lectura on %I for select to authenticated using (es_usuario())', t);
   end loop;
   -- Solo administradoras editan catálogo, socias, usuarios y configuración.
   foreach t in array array['socias','perfiles','categorias','categoria_reparto','lineas','productos',
     'producto_reparto','configuracion','compras','compra_detalle','movimientos_inventario'] loop
-    execute format('create policy admin_escribe on %I for all using (es_admin()) with check (es_admin())', t);
+    execute format('create policy admin_escribe on %I for all to authenticated using (es_admin()) with check (es_admin())', t);
   end loop;
   -- Cajeras pueden registrar clientes y abonos.
   foreach t in array array['clientes','abonos'] loop
-    execute format('create policy usuario_escribe on %I for insert with check (es_usuario())', t);
-    execute format('create policy admin_edita on %I for update using (es_admin())', t);
+    execute format('create policy usuario_escribe on %I for insert to authenticated with check (es_usuario())', t);
+    execute format('create policy admin_edita on %I for update to authenticated using (es_admin())', t);
   end loop;
   -- Ventas: se crean con registrar_venta(); solo administradoras anulan.
-  execute 'create policy admin_anula on ventas for update using (es_admin())';
+  execute 'create policy admin_anula on ventas for update to authenticated using (es_admin())';
 end $$;
 
 alter view saldos_clientes set (security_invoker = true);
