@@ -30,6 +30,7 @@ export async function cargarVenta(id) {
 const fecha = (f) => new Date(f).toLocaleString('es-DO', { dateStyle: 'short', timeStyle: 'short' });
 const pago = { efectivo: 'Efectivo', tarjeta: 'Tarjeta', transferencia: 'Transferencia', credito: 'Crédito' };
 
+const pctDe = (venta) => (Number(venta.subtotal) > 0 ? ` (${Math.round(Number(venta.descuento) / Number(venta.subtotal) * 10000) / 100}%)` : '');
 const condicion = (venta) => (venta.tipo_pago === 'credito' ? 'CRÉDITO' : 'CONTADO');
 
 /** Ticket de 80 mm (impresora térmica). */
@@ -60,7 +61,7 @@ export async function pdfTicket({ venta, cfg, credito }) {
   doc.line(x, y, x + w, y); y += 5;
   const fila = (t, v, b) => { doc.setFont(undefined, b ? 'bold' : 'normal'); doc.text(t, x, y); doc.text(v, x + w, y, { align: 'right' }); y += 5; };
   fila('Subtotal', RD(venta.subtotal));
-  if (Number(venta.descuento)) fila('Descuento', '-' + RD(venta.descuento));
+  if (Number(venta.descuento)) fila(`Descuento${pctDe(venta)}`, '-' + RD(venta.descuento));
   if (Number(venta.itbis)) fila('ITBIS', RD(venta.itbis));
   doc.setFontSize(11); fila('TOTAL', RD(venta.total), true); doc.setFontSize(8);
   fila('Pago', pago[venta.tipo_pago]);
@@ -116,7 +117,7 @@ export async function pdfFactura({ venta, cfg, credito }) {
   doc.setDrawColor(201, 80, 47); doc.line(120, y, 200, y); y += 7;
   const fila = (t, v, b) => { doc.setFont(undefined, b ? 'bold' : 'normal'); doc.text(t, 160, y, { align: 'right' }); doc.text(v, 197, y, { align: 'right' }); y += 6; };
   fila('Subtotal', RD(venta.subtotal));
-  if (Number(venta.descuento)) fila('Descuento', '-' + RD(venta.descuento));
+  if (Number(venta.descuento)) fila(`Descuento${pctDe(venta)}`, '-' + RD(venta.descuento));
   fila('ITBIS', RD(venta.itbis));
   doc.setFontSize(12); fila('TOTAL', RD(venta.total), true); doc.setFontSize(10);
   fila('Forma de pago', pago[venta.tipo_pago]);
