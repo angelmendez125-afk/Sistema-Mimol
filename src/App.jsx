@@ -9,8 +9,9 @@ import Clientes from './pages/Clientes.jsx';
 import Ventas from './pages/Ventas.jsx';
 import Reportes from './pages/Reportes.jsx';
 import Ajustes from './pages/Ajustes.jsx';
+import CuentasPorCobrar from './pages/CuentasPorCobrar.jsx';
 import BarraEstado from './BarraEstado.jsx';
-import { ShoppingCart, Receipt, Users, Package, Truck, BarChart3, Settings, Menu, KeyRound, LogOut } from 'lucide-react';
+import { ShoppingCart, Receipt, Users, Package, Truck, BarChart3, Settings, Menu, KeyRound, LogOut, HandCoins } from 'lucide-react';
 
 const Sesion = createContext(null);
 export const useSesion = () => useContext(Sesion);
@@ -48,9 +49,11 @@ export default function App() {
 
   const admin = perfil.rol === 'administradora';
   const principales = [['/', 'Caja', ShoppingCart], ['/ventas', 'Ventas', Receipt], ['/clientes', 'Clientes', Users], ['/productos', 'Inventario', Package]];
-  const extras = admin ? [['/compras', 'Compras', Truck], ['/reportes', 'Reportes', BarChart3], ['/ajustes', 'Ajustes', Settings]] : [];
+  const cobros = ['/cobros', 'Por cobrar', HandCoins];
+  const extras = [cobros, ...(admin ? [['/compras', 'Compras', Truck], ['/reportes', 'Reportes', BarChart3], ['/ajustes', 'Ajustes', Settings]] : [])];
   const inicial = (perfil.nombre || '?').trim().charAt(0).toUpperCase();
-  const links = [...principales, ...extras];
+  // En la computadora, Por cobrar va junto a Clientes; en el celular queda en el menú Más.
+  const links = [...principales.slice(0, 3), cobros, ...principales.slice(3), ...extras.slice(1)];
 
   return (
     <Sesion.Provider value={{ session, perfil, admin }}>
@@ -90,6 +93,7 @@ export default function App() {
           <Route path="/" element={<Caja />} />
           <Route path="/ventas" element={<Ventas />} />
           <Route path="/clientes" element={<Clientes />} />
+          <Route path="/cobros" element={<CuentasPorCobrar />} />
           <Route path="/productos" element={<Productos />} />
           {admin && <Route path="/compras" element={<Compras />} />}
           {admin && <Route path="/reportes" element={<Reportes />} />}
