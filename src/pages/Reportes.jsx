@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { supabase, RD, q } from '../supabase.js';
-import { BarChart3 } from 'lucide-react';
+import { BarChart3, FileDown } from 'lucide-react';
+import { descargarReporteSocias } from '../reportePdf.js';
 
 const iso = (d) => d.toLocaleDateString('en-CA');
 const rangos = {
@@ -27,6 +28,14 @@ export default function Reportes() {
 
   const usar = (k) => { const [a, b] = rangos[k](); setDesde(iso(a)); setHasta(iso(b)); };
   const tot = (r?.por_categoria || []).reduce((s, x) => ({ ventas: s.ventas + +x.ventas, costo: s.costo + +x.costo, ganancia: s.ganancia + +x.ganancia }), { ventas: 0, costo: 0, ganancia: 0 });
+  const socias = (r?.por_socia || []).filter((s) => !nombreCat || +s.ventas || +s.inversion);
+  const sumaS = (k) => socias.reduce((t, s) => t + +s[k], 0);
+  const [generando, setGenerando] = useState(false);
+  const exportar = async () => {
+    setGenerando(true);
+    try { await descargarReporteSocias({ r, desde, hasta, categoria: nombreCat }); } catch (e) { setError(e.message); }
+    setGenerando(false);
+  };
   const margen = (g, v) => (+v ? Math.round((+g / +v) * 100) + '%' : '—');
 
   return (
@@ -57,15 +66,22 @@ export default function Reportes() {
         </div>
 
         <div className="tarjeta tabla">
-          <h2>Cuadre entre socias</h2>
+          <div className="fila" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <h2>Cuadre entre socias</h2>
+            <button className="sec" style={{ flex: '0 0 auto' }} onClick={exportar} disabled={generando}><FileDown size={18} aria-hidden="true" />{generando ? 'Generando…' : 'Exportar PDF'}</button>
+          </div>
           <table>
-            <thead><tr><th>Socia</th><th className="num">Ventas</th><th className="num">Costo</th><th className="num">Ganancia</th><th className="num">Margen</th><th className="num">Vendido a crédito</th><th className="num">Inversión en compras</th></tr></thead>
-            <tbody>{r.por_socia.filter((s) => !nombreCat || +s.ventas || +s.inversion).map((s) => (
+            <thead><tr><th>Socia</th><th className="num">Ventas</th><th className="num">Costo</th><th className="num">Ganancia</th><th className="num">Margen</th><th className="num">Vendido a crédito</th><th className="num">Pendiente de cobro</th><th className="num">Inversión en compras</th></tr></thead>
+            <tbody>{socias.map((s) => (
               <tr key={s.socia}><td><b>{s.socia}</b></td><td className="num">{RD(s.ventas)}</td><td className="num">{RD(s.costo)}</td>
                 <td className="num"><b>{RD(s.ganancia)}</b></td><td className="num">{margen(s.ganancia, s.ventas)}</td>
-                <td className="num">{RD(s.ventas_credito)}</td><td className="num">{RD(s.inversion)}</td></tr>))}</tbody>
+                <td className="num">{RD(s.ventas_credito)}</td><td className="num">{RD(s.pendiente)}</td><td className="num">{RD(s.inversion)}</td></tr>))}</tbody>
+            {socias.length > 1 && <tfoot><tr><td><b>Total</b></td><td className="num"><b>{RD(sumaS('ventas'))}</b></td><td className="num"><b>{RD(sumaS('costo'))}</b></td>
+              <td className="num"><b>{RD(sumaS('ganancia'))}</b></td><td className="num">{margen(sumaS('ganancia'), sumaS('ventas'))}</td>
+              <td className="num"><b>{RD(sumaS('ventas_credito'))}</b></td><td className="num"><b>{RD(sumaS('pendiente'))}</b></td><td className="num"><b>{RD(sumaS('inversion'))}</b></td></tr></tfoot>}
           </table>
-          <small>Incluye lo propio de cada socia más su 50% de moda. Los descuentos aplicados al total de la venta ({RD(r.descuentos_generales)}) ya están repartidos en proporción a lo que cada producto aportó a la venta.</small>
+          <small>Incluye lo propio de cada socia más su 50% de moda. Los descuentos aplicados al total de la venta ({RD(r.descuentos_generales)}) ya están repartidos en proporción a lo que cada producto aportó a la venta.
+            «Pendiente de cobro» es lo que falta por cobrar hoy de lo vendido a crédito en este periodo; los abonos sin factura se aplican primero a las facturas más viejas del cliente.</small>
         </div>
 
         <div className="tarjeta tabla">
