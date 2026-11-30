@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Busqueda from '../Busqueda.jsx';
 import { supabase, RD, q } from '../supabase.js';
+import { Truck } from 'lucide-react';
 
 export default function Compras() {
   const [productos, setProductos] = useState([]);
@@ -71,7 +72,7 @@ export default function Compras() {
 
   return (
     <div>
-      <h1>Compras · entrada de mercancía</h1>
+      <h1 className="titulo"><Truck size={24} aria-hidden="true" />Compras · entrada de mercancía</h1>
       <div className="tarjeta" style={{ display: 'grid', gap: 10, borderColor: corrigiendo ? 'var(--dorado)' : undefined }}>
         {corrigiendo && <div className="fila" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
           <b style={{ color: '#8a5a00' }}>Corrigiendo la compra del {new Date(corrigiendo.fecha).toLocaleDateString('es-DO')}</b>

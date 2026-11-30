@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { supabase, q } from '../supabase.js';
 import { useSesion } from '../App.jsx';
+import { Settings } from 'lucide-react';
 
 export default function Ajustes() {
   const [cfg, setCfg] = useState(null);
@@ -86,7 +87,7 @@ export default function Ajustes() {
   if (!cfg) return <p>{error || 'Cargando…'}</p>;
   return (
     <div>
-      <h1>Ajustes</h1>
+      <h1 className="titulo"><Settings size={24} aria-hidden="true" />Ajustes</h1>
       {msg && <p className="ok">{msg}</p>}
       {error && <p className="error">{error}</p>}
 

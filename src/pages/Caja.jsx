@@ -3,6 +3,7 @@ import Busqueda from '../Busqueda.jsx';
 import { supabase, RD, q } from '../supabase.js';
 import { imprimir, compartir, descargar, compartirCotizacion, descargarCotizacion } from '../comprobante.js';
 import { useSesion } from '../App.jsx';
+import { ShoppingCart } from 'lucide-react';
 
 const numPend = (x) => (x.tipo === 'cotizacion' ? 'C-' : 'E-') + String(x.numero).padStart(5, '0');
 const leer = (k) => { try { return JSON.parse(localStorage.getItem(k)) || null; } catch { return null; } };
@@ -204,6 +205,7 @@ export default function Caja() {
       dlgCobro.current.close();
       limpiar();
       cargar(); cargarPendientes();
+      window.dispatchEvent(new Event('mimol:venta'));
     } catch (e) { setErrorCobro(e.message); }
     setGuardando(false);
   }
@@ -250,6 +252,7 @@ export default function Caja() {
     <div className="caja">
       <section>
         <div className="tarjeta fila" style={{ marginBottom: 12, alignItems: 'center', justifyContent: 'flex-end' }}>
+          <h1 className="titulo caja-titulo"><ShoppingCart size={24} aria-hidden="true" />Caja</h1>
           <span className={'etiqueta' + (tipoPrecio === 'vendedor' ? ' aviso' : '')} style={{ flex: '0 0 auto', minWidth: 0, whiteSpace: 'nowrap', fontSize: '.85rem', padding: '6px 10px' }}>
             Precios de {tipoPrecio === 'vendedor' ? 'vendedor' : 'consumidor'}{pctCliente > 0 ? ` · ${pctCliente}% desc.` : ''}
           </span>

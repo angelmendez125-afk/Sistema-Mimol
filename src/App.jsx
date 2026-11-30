@@ -9,6 +9,8 @@ import Clientes from './pages/Clientes.jsx';
 import Ventas from './pages/Ventas.jsx';
 import Reportes from './pages/Reportes.jsx';
 import Ajustes from './pages/Ajustes.jsx';
+import BarraEstado from './BarraEstado.jsx';
+import { ShoppingCart, Receipt, Users, Package, Truck, BarChart3, Settings, Menu, KeyRound, LogOut } from 'lucide-react';
 
 const Sesion = createContext(null);
 export const useSesion = () => useContext(Sesion);
@@ -45,37 +47,40 @@ export default function App() {
   if (!perfil) return <div className="centro">Tu usuario no tiene perfil activo. Pide a una administradora que te dé acceso.</div>;
 
   const admin = perfil.rol === 'administradora';
-  const principales = [['/', 'Caja', '🛒'], ['/ventas', 'Ventas', '🧾'], ['/clientes', 'Clientes', '👥'], ['/productos', 'Inventario', '📦']];
-  const extras = admin ? [['/compras', 'Compras', '🚚'], ['/reportes', 'Reportes', '📊'], ['/ajustes', 'Ajustes', '⚙️']] : [];
+  const principales = [['/', 'Caja', ShoppingCart], ['/ventas', 'Ventas', Receipt], ['/clientes', 'Clientes', Users], ['/productos', 'Inventario', Package]];
+  const extras = admin ? [['/compras', 'Compras', Truck], ['/reportes', 'Reportes', BarChart3], ['/ajustes', 'Ajustes', Settings]] : [];
+  const inicial = (perfil.nombre || '?').trim().charAt(0).toUpperCase();
   const links = [...principales, ...extras];
 
   return (
     <Sesion.Provider value={{ session, perfil, admin }}>
       <header className="barra" ref={barra}>
         <img src={import.meta.env.BASE_URL + "logo-marca.jpg"} alt="Mimol" className="logo" />
-        <nav>{links.map(([to, t]) => <NavLink key={to} to={to} end>{t}</NavLink>)}</nav>
+        <nav>{links.map(([to, t, Icono]) => <NavLink key={to} to={to} end><Icono size={18} strokeWidth={2} aria-hidden="true" />{t}</NavLink>)}</nav>
         <div className="quien">
-          <span><b>{perfil.nombre}</b><small>{admin ? 'Administradora' : 'Cajera'}</small></span>
-          <button className="sec mini" onClick={() => dlgClave.current.showModal()}>Mi contraseña</button>
-          <button className="sec mini" onClick={() => supabase.auth.signOut()} title="Cierra esta sesión para que entre otra persona">Cambiar usuario · Salir</button>
+          <button type="button" className="usuario" onClick={() => dlgClave.current.showModal()} title="Mi cuenta: cambiar mi contraseña">
+            <span className="avatar" aria-hidden="true">{inicial}</span>
+            <span><b>{perfil.nombre}</b><small>{admin ? 'Administradora' : 'Cajera'}</small></span>
+          </button>
+          <button className="sec mini icono" onClick={() => supabase.auth.signOut()} title="Cierra esta sesión para que entre otra persona"><LogOut size={15} aria-hidden="true" />Cambiar usuario · Salir</button>
         </div>
       </header>
       {/* Menú flotante inferior (solo celular) */}
       <nav className="menu-movil">
-        {principales.map(([to, t, i]) => (
-          <NavLink key={to} to={to} end><span aria-hidden="true">{i}</span>{t}</NavLink>
+        {principales.map(([to, t, Icono]) => (
+          <NavLink key={to} to={to} end><Icono size={22} aria-hidden="true" />{t}</NavLink>
         ))}
         <button type="button" className={masAbierto ? 'active' : ''} onClick={() => setMasAbierto(!masAbierto)}>
-          <span aria-hidden="true">☰</span>Más
+          <Menu size={22} aria-hidden="true" />Más
         </button>
       </nav>
       {masAbierto && (
         <div className="menu-mas" onClick={() => setMasAbierto(false)}>
           <div onClick={(e) => e.stopPropagation()}>
-            <div className="quien-movil"><b>{perfil.nombre}</b><small>{admin ? 'Administradora' : 'Cajera'}</small></div>
-            {extras.map(([to, t, i]) => <NavLink key={to} to={to}><span aria-hidden="true">{i}</span>{t}</NavLink>)}
-            <button type="button" className="sec" onClick={() => { setMasAbierto(false); dlgClave.current.showModal(); }}>Cambiar mi contraseña</button>
-            <button type="button" className="sec" onClick={() => supabase.auth.signOut()}>Cambiar usuario · Salir</button>
+            <div className="quien-movil"><span className="avatar" aria-hidden="true">{inicial}</span><span><b>{perfil.nombre}</b><small>{admin ? 'Administradora' : 'Cajera'}</small></span></div>
+            {extras.map(([to, t, Icono]) => <NavLink key={to} to={to}><Icono size={18} aria-hidden="true" />{t}</NavLink>)}
+            <button type="button" className="sec icono" onClick={() => { setMasAbierto(false); dlgClave.current.showModal(); }}><KeyRound size={16} aria-hidden="true" />Cambiar mi contraseña</button>
+            <button type="button" className="sec icono" onClick={() => supabase.auth.signOut()}><LogOut size={16} aria-hidden="true" />Cambiar usuario · Salir</button>
           </div>
         </div>
       )}
@@ -92,6 +97,7 @@ export default function App() {
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>
       </main>
+      <BarraEstado perfil={perfil} admin={admin} />
     </Sesion.Provider>
   );
 }

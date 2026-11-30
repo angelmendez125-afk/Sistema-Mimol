@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { supabase, RD, q } from '../supabase.js';
 import { useSesion } from '../App.jsx';
 import { imprimir, compartir, descargar } from '../comprobante.js';
+import { Receipt } from 'lucide-react';
 
 const hoy = () => new Date().toLocaleDateString('en-CA');
 
@@ -36,7 +37,7 @@ export default function Ventas() {
 
   return (
     <div>
-      <h1>Ventas</h1>
+      <h1 className="titulo"><Receipt size={24} aria-hidden="true" />Ventas</h1>
       <div className="tarjeta fila">
         <label>Desde<input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} /></label>
         <label>Hasta<input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} /></label>

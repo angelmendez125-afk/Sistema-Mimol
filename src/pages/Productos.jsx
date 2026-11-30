@@ -3,6 +3,7 @@ import Busqueda from '../Busqueda.jsx';
 import { supabase, RD, q } from '../supabase.js';
 import { useSesion } from '../App.jsx';
 import { descargarPlantilla, leerPlantilla } from '../excelProductos.js';
+import { Package } from 'lucide-react';
 
 const vacio = { id: null, codigo: '', nombre: '', categoria_id: '', linea_id: '', precio: 0, precio_consumidor: '', costo: 0, minimo: 0, aplica_itbis: true, activo: true };
 
@@ -98,7 +99,7 @@ export default function Productos() {
   return (
     <div>
       <div className="fila" style={{ justifyContent: 'space-between' }}>
-        <h1>Inventario</h1>
+        <h1 className="titulo"><Package size={24} aria-hidden="true" />Inventario</h1>
         {admin && <div style={{ display: 'flex', gap: 6, flex: '1 1 auto', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
           <button className="sec" style={{ whiteSpace: 'nowrap' }} onClick={() => descargarPlantilla(productos, categorias, lineas).catch((e) => setError(e.message))}>Descargar plantilla Excel</button>
           <button className="sec" style={{ whiteSpace: 'nowrap' }} onClick={() => archivo.current.click()}>Importar Excel</button>
