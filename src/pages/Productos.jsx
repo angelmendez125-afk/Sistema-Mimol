@@ -5,6 +5,10 @@ import { useSesion } from '../App.jsx';
 import { descargarPlantilla, leerPlantilla } from '../excelProductos.js';
 import { Package } from 'lucide-react';
 
+const MOTIVOS = ['Conteo físico', 'Corrección de existencia negativa', 'Mercancía recibida sin registrar en Compras', 'Producto dañado o vencido', 'Uso interno o regalo', 'Otro'];
+const TIPO_MOV = { venta: 'Venta', compra: 'Compra', ajuste: 'Ajuste', anulacion: 'Anulación' };
+const fechaCorta = (f) => new Date(f).toLocaleString('es-DO', { day: '2-digit', month: '2-digit', year: '2-digit', hour: 'numeric', minute: '2-digit' });
+
 const vacio = { id: null, codigo: '', nombre: '', categoria_id: '', linea_id: '', precio: 0, precio_consumidor: '', costo: 0, minimo: 0, aplica_itbis: true, activo: true };
 
 export default function Productos() {
@@ -14,7 +18,8 @@ export default function Productos() {
   const [lineas, setLineas] = useState([]);
   const [busca, setBusca] = useState('');
   const [cat, setCat] = useState('');
-  const [soloBajo, setSoloBajo] = useState(false);
+  const [filtroExist, setFiltroExist] = useState(''); // '' | bajo | negativa | sin
+  const [historial, setHistorial] = useState(null);
   const [form, setForm] = useState(vacio);
   const [ajuste, setAjuste] = useState(null);
   const [error, setError] = useState('');
@@ -33,9 +38,12 @@ export default function Productos() {
 
   const lista = useMemo(() => productos.filter((p) =>
     (!cat || p.categoria_id === cat) &&
-    (!soloBajo || Number(p.existencia) < Number(p.minimo)) &&
+    (filtroExist !== 'bajo' || Number(p.existencia) < Number(p.minimo)) &&
+    (filtroExist !== 'negativa' || Number(p.existencia) < 0) &&
+    (filtroExist !== 'sin' || Number(p.existencia) <= 0) &&
     (!busca || p.nombre.toLowerCase().includes(busca.toLowerCase()) || (p.codigo || '').toLowerCase().includes(busca.toLowerCase()))
-  ), [productos, cat, soloBajo, busca]);
+  ), [productos, cat, filtroExist, busca]);
+  const negativos = productos.filter((p) => p.activo && Number(p.existencia) < 0).length;
 
   const valor = lista.reduce((s, p) => s + Math.max(Number(p.existencia), 0) * Number(p.costo), 0);
 
@@ -53,11 +61,22 @@ export default function Productos() {
     } catch (err) { setError(err.message); }
   }
 
+  function abrirAjuste(p) {
+    const negativo = Number(p.existencia) < 0;
+    setError(''); setHistorial(null);
+    setAjuste({ ...p, nueva: negativo ? 0 : Number(p.existencia), motivo: negativo ? MOTIVOS[1] : MOTIVOS[0], otro: '' });
+    dlgAj.current.showModal();
+    q(supabase.rpc('movimientos_producto', { p_producto: p.id, p_limite: 30 })).then(setHistorial).catch(() => setHistorial([]));
+  }
+
   async function guardarAjuste(e) {
     e.preventDefault();
+    const motivo = ajuste.motivo === 'Otro' ? ajuste.otro.trim() : ajuste.motivo + (ajuste.otro.trim() ? `: ${ajuste.otro.trim()}` : '');
+    if (!motivo) return setError('Escribe el motivo del ajuste.');
+    if (ajuste.nueva === '' || Number.isNaN(Number(ajuste.nueva))) return setError('Escribe la nueva existencia.');
     try {
-      await q(supabase.rpc('ajustar_inventario', { p_producto: ajuste.id, p_existencia: Number(ajuste.nueva), p_motivo: ajuste.motivo }));
-      dlgAj.current.close(); cargar();
+      await q(supabase.rpc('ajustar_inventario', { p_producto: ajuste.id, p_existencia: Number(ajuste.nueva), p_motivo: motivo }));
+      dlgAj.current.close(); setError(''); cargar();
     } catch (err) { setError(err.message); }
   }
 
@@ -113,12 +132,19 @@ export default function Productos() {
           <option value="">Todas las categorías</option>
           {categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
         </select>
-        <label style={{ flexDirection: 'row', display: 'flex', alignItems: 'center', gap: 6 }}>
-          <input type="checkbox" style={{ width: 'auto' }} checked={soloBajo} onChange={(e) => setSoloBajo(e.target.checked)} /> Solo bajo el mínimo
-        </label>
+        <select value={filtroExist} onChange={(e) => setFiltroExist(e.target.value)} style={{ maxWidth: 240 }} aria-label="Filtrar por existencia">
+          <option value="">Toda la existencia</option>
+          <option value="bajo">Bajo el mínimo</option>
+          <option value="negativa">Existencia negativa{negativos ? ` (${negativos})` : ''}</option>
+          <option value="sin">Sin existencia (0 o menos)</option>
+        </select>
         {admin && <span>Valor al costo: <b>{RD(valor)}</b></span>}
       </div>
-      {error && <p className="error">{error}</p>}
+      {!!negativos && filtroExist !== 'negativa' && <div className="aviso-negativos">
+        <span><b>{negativos === 1 ? 'Un producto tiene' : `${negativos} productos tienen`} existencia negativa.</b> Se vendió más de lo registrado: ajústalos o registra la compra.</span>
+        <button className="mini" onClick={() => setFiltroExist('negativa')}>Ver cuáles</button>
+      </div>}
+      {error && !dlgAj.current?.open && <p className="error">{error}</p>}
       <div className="tarjeta tabla">
         <table>
           <thead><tr><th>Código</th><th>Producto</th><th>Categoría</th><th className="num">Precio consumidor</th><th className="num">Precio vendedor</th>{admin && <th className="num">Costo</th>}<th className="num">Exist.</th><th className="num">Mín.</th><th></th></tr></thead>
@@ -131,15 +157,16 @@ export default function Productos() {
                 <td className="num">{RD(p.precio_venta_consumidor)}</td>
                 <td className="num">{p.tiene_dos_precios ? RD(p.precio_vendedor) : '—'}</td>
                 {admin && <td className="num">{Number(p.costo) ? RD(p.costo) : <span className="etiqueta aviso">Sin costo</span>}</td>}
-                <td className="num">{Number(p.existencia) < Number(p.minimo)
+                <td className="num">{Number(p.existencia) < 0 || Number(p.existencia) < Number(p.minimo)
                   ? <span className="etiqueta alerta">{Number(p.existencia)}</span> : Number(p.existencia)}</td>
                 <td className="num">{Number(p.minimo)}</td>
                 <td>{admin && <div style={{ display: 'flex', gap: 4 }}>
                   <button className="mini sec" onClick={() => abrir(p)}>Editar</button>
-                  <button className="mini sec" onClick={() => { setAjuste({ ...p, nueva: Number(p.existencia), motivo: 'Conteo físico' }); dlgAj.current.showModal(); }}>Ajustar</button>
+                  <button className={'mini' + (Number(p.existencia) < 0 ? '' : ' sec')} onClick={() => abrirAjuste(p)}>Ajustar</button>
                 </div>}</td>
               </tr>
             ))}
+            {!lista.length && <tr><td colSpan={admin ? 9 : 8}>{filtroExist === 'negativa' ? 'No hay productos con existencia negativa.' : 'No hay productos que coincidan.'}</td></tr>}
           </tbody>
         </table>
       </div>
@@ -182,13 +209,34 @@ export default function Productos() {
         {importe && <Importe importe={importe} onGuardar={guardarImporte} onCerrar={() => { dlgImp.current.close(); setImporte(null); }} />}
       </dialog>
 
-      <dialog ref={dlgAj}>
+      <dialog ref={dlgAj} className="ancho" onClose={() => setError('')}>
         {ajuste && <form onSubmit={guardarAjuste} style={{ display: 'grid', gap: 10 }}>
-          <h2>Ajustar inventario</h2>
-          <p>{ajuste.nombre} · existencia actual: <b>{Number(ajuste.existencia)}</b></p>
-          <label>Nueva existencia<input type="number" step="1" value={ajuste.nueva} onChange={(e) => setAjuste({ ...ajuste, nueva: e.target.value })} /></label>
-          <label>Motivo<input required value={ajuste.motivo} onChange={(e) => setAjuste({ ...ajuste, motivo: e.target.value })} /></label>
+          <h2 style={{ margin: 0 }}>Ajustar inventario</h2>
+          <p style={{ margin: 0 }}>{ajuste.nombre} · existencia actual: <b className={Number(ajuste.existencia) < 0 ? 'exist-baja' : ''}>{Number(ajuste.existencia)}</b></p>
+          <div className="fila">
+            <label>Nueva existencia<input type="number" step="1" value={ajuste.nueva} autoFocus onChange={(e) => setAjuste({ ...ajuste, nueva: e.target.value })} /></label>
+            <label>Motivo<select value={ajuste.motivo} onChange={(e) => setAjuste({ ...ajuste, motivo: e.target.value })}>
+              {MOTIVOS.map((m) => <option key={m}>{m}</option>)}</select></label>
+          </div>
+          <label>{ajuste.motivo === 'Otro' ? 'Explica el motivo' : 'Nota (opcional)'}
+            <input required={ajuste.motivo === 'Otro'} value={ajuste.otro} placeholder={ajuste.motivo === 'Otro' ? 'Ej.: devolución a proveedor' : 'Ej.: se contaron en el estante'}
+              onChange={(e) => setAjuste({ ...ajuste, otro: e.target.value })} /></label>
+          {ajuste.nueva !== '' && Number(ajuste.nueva) !== Number(ajuste.existencia) && <small>
+            Cambio: <b>{Number(ajuste.nueva) - Number(ajuste.existencia) > 0 ? '+' : ''}{Number(ajuste.nueva) - Number(ajuste.existencia)}</b> unidades.
+            {ajuste.motivo === MOTIVOS[2] && ' Si tienes la factura del proveedor, mejor regístrala en Compras para que el costo y la inversión queden bien.'}</small>}
+          {error && <div className="error">{error}</div>}
           <div className="fila"><button type="button" className="sec" onClick={() => dlgAj.current.close()}>Cancelar</button><button>Guardar ajuste</button></div>
+          <h3 style={{ margin: '6px 0 0' }}>Últimos movimientos</h3>
+          <div className="historial tabla">
+            {!historial ? <small>Cargando…</small> : !historial.length ? <small>Sin movimientos registrados.</small> :
+              <table><thead><tr><th>Fecha</th><th>Tipo</th><th className="num">Cant.</th><th>Detalle</th><th>Usuario</th></tr></thead>
+                <tbody>{historial.map((m, i) => (
+                  <tr key={i}><td>{fechaCorta(m.fecha)}</td><td>{TIPO_MOV[m.tipo] || m.tipo}</td>
+                    <td className="num">{Number(m.cantidad) > 0 ? '+' : ''}{Number(m.cantidad)}</td>
+                    <td>{m.venta_numero ? `Venta #${m.venta_numero}` : ''}{m.venta_numero && m.motivo ? ' · ' : ''}
+                      {m.motivo && <span className={m.motivo.startsWith('Vendido sin existencia') ? 'exist-baja' : ''}>{m.motivo}</span>}</td>
+                    <td>{m.usuario || ''}</td></tr>))}</tbody></table>}
+          </div>
         </form>}
       </dialog>
     </div>
