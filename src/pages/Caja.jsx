@@ -89,7 +89,12 @@ export default function Caja() {
   }
 
   // Cambiar el tipo de precio recalcula los precios del carrito.
-  function cambiarTipoPrecio(tipo) {
+  function cambiarTipoPrecio(tipo, idCliente = cliente) {
+    // El precio de vendedor solo se usa con un cliente registrado como vendedor.
+    if (tipo === 'vendedor' && clientes.find((x) => x.cliente_id === idCliente)?.tipo_precio !== 'vendedor') {
+      setError('Para vender a precio de vendedor elige un cliente registrado como vendedor (F3).'); return;
+    }
+    setError('');
     setTipoPrecio(tipo);
     setCarrito((c) => c.map((x) => { const p = productos.find((y) => y.id === x.id); return p ? { ...x, precio: precioDe(p, tipo) } : x; }));
   }
@@ -98,11 +103,13 @@ export default function Caja() {
   function elegirCliente(id) {
     setCliente(id);
     const c = clientes.find((x) => x.cliente_id === id);
-    cambiarTipoPrecio(c ? c.tipo_precio : 'consumidor');
+    cambiarTipoPrecio(c ? c.tipo_precio : 'consumidor', id);
   }
   const cambiar = (id, campo, v) => setCarrito((c) => c.map((x) => (x.id === id ? { ...x, [campo]: Number(v) } : x)).filter((x) => x.cantidad > 0));
 
   const clienteSel = clientes.find((c) => c.cliente_id === cliente);
+  const esVendedor = clienteSel?.tipo_precio === 'vendedor';
+  const precioNoPermitido = tipoPrecio === 'vendedor' && !esVendedor;
   const pctCliente = Number(clienteSel?.descuento_pct || 0);
   const descLinea = (x) => Math.round(x.cantidad * x.precio * pctCliente) / 100;
   const bruto = carrito.reduce((s, x) => s + x.cantidad * x.precio, 0);
@@ -121,6 +128,7 @@ export default function Caja() {
 
   // Guarda la venta en pantalla como cotización o en espera (no toca inventario).
   async function guardarPendiente(tipo) {
+    if (precioNoPermitido) return setError('El precio de vendedor solo se permite con un cliente registrado como vendedor. Elige el cliente (F3) o cambia a Consumidor.');
     setError(''); setGuardando(true);
     try {
       const datos = {
@@ -163,12 +171,14 @@ export default function Caja() {
     setError(''); setErrorCobro(''); setConfirmarCerrar(false);
     if (!carrito.length || guardando) return;
     if (pago === 'credito' && !cliente) return setError('Para vender a crédito elige un cliente (F3).');
+    if (precioNoPermitido) return setError('El precio de vendedor solo se permite con un cliente registrado como vendedor. Elige el cliente (F3) o cambia a Consumidor.');
     dlgCobro.current.showModal();
     setTimeout(() => enfocar(pago === 'credito' ? 'cobro-abono' : 'cobro-recibido'), 0);
   }
 
   async function cobrar() {
     setErrorCobro('');
+    if (precioNoPermitido) return setErrorCobro('El precio de vendedor solo se permite con un cliente registrado como vendedor. Cierra esta ventana y elige el cliente o cambia a Consumidor.');
     if (pago === 'credito' && !cliente) return setErrorCobro('Para vender a crédito elige un cliente.');
     if (faltaEfectivo) return setErrorCobro(`Faltan ${RD(total - Number(recibido))} para completar el pago.`);
     if (pago === 'credito' && Number(abono.monto) > total) return setErrorCobro('El abono inicial no puede ser mayor que el total.');
@@ -289,7 +299,8 @@ export default function Caja() {
           <h2 style={{ margin: 0 }}>Venta actual</h2>
           <div className="selector" role="group" aria-label="Tipo de precio">
             <button type="button" className={tipoPrecio === 'consumidor' ? '' : 'sec'} onClick={() => cambiarTipoPrecio('consumidor')}>Consumidor</button>
-            <button type="button" className={tipoPrecio === 'vendedor' ? '' : 'sec'} onClick={() => cambiarTipoPrecio('vendedor')}>Vendedor</button>
+            <button type="button" className={tipoPrecio === 'vendedor' ? '' : 'sec'} onClick={() => cambiarTipoPrecio('vendedor')}
+              disabled={!esVendedor && tipoPrecio !== 'vendedor'} title={esVendedor ? '' : 'Solo con un cliente registrado como vendedor'}>Vendedor</button>
           </div>
         </div>
         {ultima && (
