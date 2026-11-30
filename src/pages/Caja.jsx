@@ -27,7 +27,7 @@ export default function Caja() {
   const [cliente, setCliente] = useState(borrador.cliente || '');
   const [pago, setPago] = useState(borrador.pago || 'efectivo');
   const [tipoPrecio, setTipoPrecio] = useState(borrador.tipoPrecio || 'consumidor');
-  const [descuento, setDescuento] = useState(borrador.descuento || 0);
+  const [descPct, setDescPct] = useState(borrador.descPct || '');
   const [recibido, setRecibido] = useState(borrador.recibido || '');
   const [abono, setAbono] = useState(borrador.abono || { monto: '', tipo_pago: 'efectivo' });
   const [pendiente, setPendiente] = useState(borrador.pendiente || null); // cotización o venta en espera retomada
@@ -38,10 +38,10 @@ export default function Caja() {
   const dlgPend = useRef();
   useEffect(() => {
     try {
-      if (carrito.length || pendiente) localStorage.setItem(claveBorrador, JSON.stringify({ carrito, cliente, pago, tipoPrecio, descuento, recibido, abono, pendiente }));
+      if (carrito.length || pendiente) localStorage.setItem(claveBorrador, JSON.stringify({ carrito, cliente, pago, tipoPrecio, descPct, recibido, abono, pendiente }));
       else localStorage.removeItem(claveBorrador);
     } catch { /* sin almacenamiento local: la venta solo vive en esta pantalla */ }
-  }, [carrito, cliente, pago, tipoPrecio, descuento, recibido, abono, pendiente, claveBorrador]);
+  }, [carrito, cliente, pago, tipoPrecio, descPct, recibido, abono, pendiente, claveBorrador]);
   const [error, setError] = useState('');
   const [guardando, setGuardando] = useState(false);
   const [ultima, setUltima] = useState(null);
@@ -115,14 +115,17 @@ export default function Caja() {
   const bruto = carrito.reduce((s, x) => s + x.cantidad * x.precio, 0);
   const descClientes = carrito.reduce((s, x) => s + descLinea(x), 0);
   const subtotal = bruto - descClientes;
-  const total = Math.max(subtotal - Number(descuento || 0), 0);
+  // Descuento adicional en porcentaje sobre el subtotal; a la base de datos va el monto.
+  const pctAdicional = Math.min(Math.max(Number(descPct) || 0, 0), 100);
+  const descuento = Math.round(subtotal * pctAdicional) / 100;
+  const total = Math.max(subtotal - descuento, 0);
   const sinStock = carrito.filter((x) => x.cantidad > x.existencia);
   const enVenta = Object.fromEntries(carrito.map((x) => [x.id, Number(x.cantidad)]));
   const excedeCredito = pago === 'credito' && clienteSel && Number(clienteSel.limite_credito) > 0 &&
     Number(clienteSel.saldo) + total - Number(abono.monto || 0) > Number(clienteSel.limite_credito);
 
   function limpiar() {
-    setCarrito([]); setDescuento(0); setRecibido(''); setAbono({ monto: '', tipo_pago: 'efectivo' }); setPago('efectivo');
+    setCarrito([]); setDescPct(''); setRecibido(''); setAbono({ monto: '', tipo_pago: 'efectivo' }); setPago('efectivo');
     setCliente(''); setTipoPrecio('consumidor'); setPendiente(null); setConfirmarCerrar(false); setError('');
   }
 
@@ -132,7 +135,7 @@ export default function Caja() {
     setError(''); setGuardando(true);
     try {
       const datos = {
-        tipo, cliente_id: cliente || null, tipo_precio: tipoPrecio, descuento: Number(descuento || 0), total,
+        tipo, cliente_id: cliente || null, tipo_precio: tipoPrecio, descuento, total,
         items: carrito.map((x) => ({ producto_id: x.id, nombre: x.nombre, cantidad: x.cantidad, precio: x.precio, descuento: descLinea(x) })),
         actualizada: new Date().toISOString(),
       };
@@ -150,7 +153,8 @@ export default function Caja() {
       const p = productos.find((z) => z.id === it.producto_id);
       return { id: it.producto_id, nombre: it.nombre, precio: Number(it.precio), cantidad: Number(it.cantidad), existencia: p ? Number(p.existencia) : 0 };
     }));
-    setCliente(pd.cliente_id || ''); setTipoPrecio(pd.tipo_precio); setDescuento(Number(pd.descuento) || 0);
+    setCliente(pd.cliente_id || ''); setTipoPrecio(pd.tipo_precio); const subPd = pd.items.reduce((t, it) => t + Number(it.cantidad) * Number(it.precio) - Number(it.descuento || 0), 0);
+    setDescPct(Number(pd.descuento) > 0 && subPd > 0 ? String(Math.round(Number(pd.descuento) / subPd * 10000) / 100) : '');
     setPago('efectivo'); setRecibido(''); setPendiente({ id: pd.id, tipo: pd.tipo, numero: pd.numero });
     setUltima(null); setAviso(null); setError(''); dlgPend.current.close();
   }
@@ -187,7 +191,7 @@ export default function Caja() {
     try {
       const venta = await q(supabase.rpc('registrar_venta', {
         p_items: carrito.map((x) => ({ producto_id: x.id, cantidad: x.cantidad, precio: x.precio, descuento: descLinea(x) })),
-        p_tipo_pago: pago, p_cliente: cliente || null, p_descuento: Number(descuento || 0), p_tipo_precio: tipoPrecio,
+        p_tipo_pago: pago, p_cliente: cliente || null, p_descuento: descuento, p_tipo_precio: tipoPrecio,
       }));
       // Abono inicial en una venta a crédito: queda ligado a esta factura.
       if (pago === 'credito' && Number(abono.monto) > 0) {
@@ -245,13 +249,7 @@ export default function Caja() {
   return (
     <div className="caja">
       <section>
-        <div className="tarjeta fila" style={{ marginBottom: 12, alignItems: 'center' }}>
-          <label style={{ flex: 2 }}><span>1. Cliente de esta venta<kbd className="tecla">F3</kbd></span>
-            <select id="caja-cliente" value={cliente} onChange={(e) => elegirCliente(e.target.value)}>
-              <option value="">Consumidor final</option>
-              {clientes.map((c) => <option key={c.cliente_id} value={c.cliente_id}>{c.nombre}{c.tipo_precio === 'vendedor' ? ' · vendedor' : ''}{Number(c.descuento_pct) > 0 ? ` · ${Number(c.descuento_pct)}% desc.` : ''}{Number(c.saldo) > 0 ? ` (debe ${RD(c.saldo)})` : ''}</option>)}
-            </select>
-          </label>
+        <div className="tarjeta fila" style={{ marginBottom: 12, alignItems: 'center', justifyContent: 'flex-end' }}>
           <span className={'etiqueta' + (tipoPrecio === 'vendedor' ? ' aviso' : '')} style={{ flex: '0 0 auto', minWidth: 0, whiteSpace: 'nowrap', fontSize: '.85rem', padding: '6px 10px' }}>
             Precios de {tipoPrecio === 'vendedor' ? 'vendedor' : 'consumidor'}{pctCliente > 0 ? ` · ${pctCliente}% desc.` : ''}
           </span>
@@ -303,6 +301,12 @@ export default function Caja() {
               disabled={!esVendedor && tipoPrecio !== 'vendedor'} title={esVendedor ? '' : 'Solo con un cliente registrado como vendedor'}>Vendedor</button>
           </div>
         </div>
+        <label className="venta-cliente"><span>Cliente de esta venta<kbd className="tecla">F3</kbd></span>
+          <select id="caja-cliente" value={cliente} onChange={(e) => elegirCliente(e.target.value)}>
+            <option value="">Consumidor final</option>
+            {clientes.map((c) => <option key={c.cliente_id} value={c.cliente_id}>{c.nombre}{c.tipo_precio === 'vendedor' ? ' · vendedor' : ''}{Number(c.descuento_pct) > 0 ? ` · ${Number(c.descuento_pct)}% desc.` : ''}{Number(c.saldo) > 0 ? ` (debe ${RD(c.saldo)})` : ''}</option>)}
+          </select>
+        </label>
         {ultima && (
           <div className="tarjeta" style={{ background: '#e5f4e4' }}>
             <b className="ok">Venta #{ultima.numero} registrada · {RD(ultima.total)}</b>
@@ -353,10 +357,13 @@ export default function Caja() {
                   <option value="transferencia">Transferencia</option><option value="credito">Crédito</option>
                 </select>
               </label>
-              <label><span>Descuento<kbd className="tecla">F6</kbd></span><input id="caja-descuento" type="number" min="0" value={descuento} placeholder="0" onChange={(e) => setDescuento(e.target.value)} /></label>
+              <label><span>Descuento %<kbd className="tecla">F6</kbd></span><input id="caja-descuento" type="number" min="0" max="100" step="0.5" value={descPct} placeholder="0"
+                onChange={(e) => setDescPct(e.target.value === '' ? '' : String(Math.min(Math.max(Number(e.target.value), 0), 100)))} /></label>
             </div>
             {descClientes > 0 && <div style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span>Desc. cliente ({pctCliente}%)</span><b style={{ whiteSpace: 'nowrap' }}>-{RD(descClientes)}</b></div>}
+            {descuento > 0 && <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span>Descuento adicional ({pctAdicional}%)</span><b style={{ whiteSpace: 'nowrap' }}>-{RD(descuento)}</b></div>}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span>Total <small style={{ color: 'var(--gris)' }}>· {carrito.length} prod. · {carrito.reduce((s, x) => s + Number(x.cantidad), 0)} u.</small></span><span className="total">{RD(total)}</span>
             </div>
@@ -383,7 +390,7 @@ export default function Caja() {
           <h2>Atajos de teclado</h2>
           <table><tbody>
             {[['F1', 'Ver esta ayuda'], ['F2', 'Buscar producto o escanear'], ['Enter (en la búsqueda)', 'Agregar el producto si hay uno solo'],
-              ['F3', 'Elegir cliente'], ['F4', 'Forma de pago'], ['F6', 'Descuento adicional'], ['F7', 'Pendientes'],
+              ['F3', 'Elegir cliente'], ['F4', 'Forma de pago'], ['F6', 'Descuento adicional (%)'], ['F7', 'Pendientes'],
               ['F8', 'Cotizar'], ['F9', 'Guardar en espera'], ['F10 o Ctrl+Enter', 'Cobrar (abre la ventana de cobro)'], ['Enter (en la ventana de cobro)', 'Facturar'], ['Esc (en la ventana de cobro)', 'Volver a la venta'], ['Esc', 'Cerrar la venta (pide confirmación)'],
               ['Ctrl+P', 'Imprimir el ticket de la última venta']].map(([k, t]) => (
               <tr key={k}><td><kbd className="tecla" style={{ display: 'inline-block', marginLeft: 0 }}>{k}</kbd></td><td>{t}</td></tr>))}
