@@ -3,7 +3,7 @@ import Busqueda from '../Busqueda.jsx';
 import { supabase, RD, q } from '../supabase.js';
 import { imprimir, compartir, descargar, compartirCotizacion, descargarCotizacion } from '../comprobante.js';
 import { useSesion } from '../App.jsx';
-import { ShoppingCart } from 'lucide-react';
+import { ShoppingCart, Search } from 'lucide-react';
 
 const numPend = (x) => (x.tipo === 'cotizacion' ? 'C-' : 'E-') + String(x.numero).padStart(5, '0');
 const leer = (k) => { try { return JSON.parse(localStorage.getItem(k)) || null; } catch { return null; } };
@@ -288,13 +288,6 @@ export default function Caja() {
           Ver venta · {carrito.reduce((s, x) => s + x.cantidad, 0)} art. · {RD(total)}
         </a>
       )}
-      {!!carrito.length && ventaVisible && (
-        <a href="#caja-buscar" className="ir-venta ir-buscar" onClick={(e) => {
-          e.preventDefault();
-          const el = document.getElementById('caja-buscar');
-          window.scrollTo({ top: 0 }); el.focus(); el.select();
-        }}>🔍 Seguir agregando productos</a>
-      )}
       <aside id="venta-actual" className="tarjeta venta">
         <div className="fila" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
           <h2 style={{ margin: 0 }}>Venta actual</h2>
@@ -342,7 +335,7 @@ export default function Caja() {
           {carrito.map((x) => (
             <div key={x.id} className="venta-item">
               <span className="venta-nombre" title={x.nombre}>{x.nombre}
-                {x.cantidad > x.existencia && <small className="venta-aviso">Solo hay {x.existencia}</small>}</span>
+                {x.cantidad > x.existencia && <small className="venta-aviso">{x.existencia > 0 ? `Solo hay ${x.existencia}` : 'Sin existencia'}</small>}</span>
               <input type="number" min="0" step="1" aria-label="Cantidad" title="Cantidad" value={x.cantidad}
                 className={x.cantidad > x.existencia ? 'sin-stock' : ''} onChange={(e) => cambiar(x.id, 'cantidad', e.target.value)} />
               <input type="number" min="0" step="0.01" aria-label="Precio" title="Precio unitario" value={x.precio} onChange={(e) => cambiar(x.id, 'precio', e.target.value)} />
@@ -351,6 +344,12 @@ export default function Caja() {
             </div>
           ))}
         </div>}
+        {!!carrito.length && (
+          <button type="button" className="sec icono seguir-agregando" onClick={() => {
+            const el = document.getElementById('caja-buscar');
+            window.scrollTo({ top: 0 }); el.focus(); el.select();
+          }}><Search size={18} aria-hidden="true" />Seguir agregando productos</button>
+        )}
         {!!carrito.length && (
           <div className="venta-pie">
             <div className="venta-campos dos">
