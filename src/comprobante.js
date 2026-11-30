@@ -3,7 +3,7 @@ import { supabase, RD } from './supabase.js';
 
 // Ticket: logo en blanco y negro (impresora térmica). Factura: logo a color sobre fondo blanco.
 const logos = {};
-async function logo(archivo) {
+export async function logo(archivo) {
   if (logos[archivo]) return logos[archivo];
   const blob = await (await fetch(import.meta.env.BASE_URL + archivo)).blob();
   logos[archivo] = await new Promise((r) => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); });
@@ -246,6 +246,20 @@ export async function compartirCotizacion(id) {
   }
   doc.save(nombre);
   const tel = (c?.telefono || '').replace(/\D/g, '');
+  const num = tel.length === 10 ? '1' + tel : tel;
+  window.open(`https://wa.me/${num}?text=${encodeURIComponent(texto + ' Te envío el PDF adjunto.')}`, '_blank');
+  return 'descargado';
+}
+
+/** Comparte un PDF con el menú del dispositivo; en computadora lo descarga y abre WhatsApp con el mensaje. */
+export async function compartirPdf(doc, nombre, texto, telefono) {
+  const archivo = new File([doc.output('blob')], nombre, { type: 'application/pdf' });
+  if (navigator.canShare && navigator.canShare({ files: [archivo] })) {
+    await navigator.share({ files: [archivo], title: nombre, text: texto });
+    return 'compartido';
+  }
+  doc.save(nombre);
+  const tel = (telefono || '').replace(/\D/g, '');
   const num = tel.length === 10 ? '1' + tel : tel;
   window.open(`https://wa.me/${num}?text=${encodeURIComponent(texto + ' Te envío el PDF adjunto.')}`, '_blank');
   return 'descargado';

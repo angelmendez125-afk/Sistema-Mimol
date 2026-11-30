@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import Busqueda from '../Busqueda.jsx';
 import { supabase, RD, q } from '../supabase.js';
 import { useSesion } from '../App.jsx';
-import { Users } from 'lucide-react';
+import { Users, HandCoins } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 
 const vacio = { id: null, nombre: '', telefono: '', correo: '', documento: '', limite_credito: 0, descuento_pct: 0, tipo_precio: 'consumidor', notas: '' };
-const wa = (tel) => { const t = (tel || '').replace(/\D/g, ''); return t.length === 10 ? '1' + t : t; };
 
 export default function Clientes() {
   const { admin } = useSesion();
@@ -14,9 +14,9 @@ export default function Clientes() {
   const [soloDeben, setSoloDeben] = useState(false);
   const [form, setForm] = useState(vacio);
   const [detalle, setDetalle] = useState(null);
-  const [abono, setAbono] = useState({ monto: '', tipo_pago: 'efectivo' });
   const [error, setError] = useState('');
   const dlg = useRef();
+  const navegar = useNavigate();
 
   async function cargar() {
     setClientes(await q(supabase.from('saldos_clientes').select('*').order('nombre')));
@@ -40,17 +40,6 @@ export default function Clientes() {
       await q(id ? supabase.from('clientes').update(d).eq('id', id) : supabase.from('clientes').insert(d));
       dlg.current.close(); await cargar();
       if (detalle && id === detalle.cliente_id) verDetalle(detalle);
-    } catch (err) { setError(err.message); }
-  }
-
-  async function registrarAbono(e) {
-    e.preventDefault();
-    try {
-      await q(supabase.from('abonos').insert({ cliente_id: detalle.cliente_id, monto: Number(abono.monto), tipo_pago: abono.tipo_pago }));
-      setAbono({ monto: '', tipo_pago: 'efectivo' });
-      await cargar();
-      const act = (await q(supabase.from('saldos_clientes').select('*').eq('cliente_id', detalle.cliente_id)))[0];
-      verDetalle(act);
     } catch (err) { setError(err.message); }
   }
 
@@ -88,18 +77,10 @@ export default function Clientes() {
             <div className="kpi"><span>Descuento y precio</span><b>{Number(detalle.cli.descuento_pct) ? `${Number(detalle.cli.descuento_pct)}%` : 'Sin descuento'}</b>
               <span>{detalle.cli.tipo_precio === 'vendedor' ? 'Precio de vendedor' : 'Precio de consumidor'}</span></div>
           </div>
-          {Number(detalle.saldo) > 0 && (
-            <form className="fila" style={{ marginTop: 12 }} onSubmit={registrarAbono}>
-              <label>Monto del abono<input type="number" min="1" step="0.01" required value={abono.monto} onChange={(e) => setAbono({ ...abono, monto: e.target.value })} /></label>
-              <label>Forma de pago<select value={abono.tipo_pago} onChange={(e) => setAbono({ ...abono, tipo_pago: e.target.value })}>
-                <option value="efectivo">Efectivo</option><option value="tarjeta">Tarjeta</option><option value="transferencia">Transferencia</option>
-              </select></label>
-              <button>Registrar abono</button>
-              {detalle.cli.telefono && <a style={{ flex: 0 }} target="_blank" rel="noreferrer"
-                href={`https://wa.me/${wa(detalle.cli.telefono)}?text=${encodeURIComponent(`Hola ${detalle.nombre}, te recordamos que tu balance pendiente en Mimol es de ${RD(detalle.saldo)}. ¡Gracias!`)}`}>
-                <button type="button" className="sec">Recordar por WhatsApp</button></a>}
-            </form>
-          )}
+          <div className="fila" style={{ marginTop: 12 }}>
+            <button type="button" className="icono" style={{ flex: 0 }} onClick={() => navegar(`/cobros?cliente=${detalle.cliente_id}`)}>
+              <HandCoins size={16} aria-hidden="true" />{Number(detalle.saldo) > 0 ? 'Registrar abono · estado de cuenta' : 'Estado de cuenta'}</button>
+          </div>
           <div className="rejilla" style={{ marginTop: 12, alignItems: 'start' }}>
             <div className="tabla"><h3>Compras</h3><table><tbody>{detalle.ventas.map((v) => (
               <tr key={v.id}><td>#{v.numero}</td><td>{new Date(v.fecha).toLocaleDateString('es-DO')}</td>
