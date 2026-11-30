@@ -280,3 +280,13 @@ button.usuario small { color: var(--gris); font-size: .75rem; }
 /* Seguir agregando: dentro del panel de venta, solo en celular (no tapa Cobrar) */
 .seguir-agregando { display: none !important; }
 @media (max-width: 860px) { .seguir-agregando { display: inline-flex !important; justify-content: center; width: 100%; } }
+
+/* Existencia insuficiente */
+.exist-baja { color: var(--peligro); font-weight: 600; }
+.cobro-sin-exist { background: #f9eeda; color: #6b4600; border-radius: 10px; padding: 10px 12px; display: grid; gap: 6px; font-size: .92rem; }
+.cobro-sin-exist ul { margin: 0; padding-left: 18px; }
+.cobro-sin-exist label.check { display: flex; flex-direction: row; align-items: center; gap: 8px; font-weight: 600; color: inherit; }
+.cobro-sin-exist label.check input { width: auto; }
+.aviso-negativos { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: #fbebeb; color: var(--peligro); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+.historial { max-height: 220px; overflow-y: auto; font-size: .85rem; }
+.historial td { padding: 4px 6px; }

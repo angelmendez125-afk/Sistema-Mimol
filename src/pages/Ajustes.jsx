@@ -106,6 +106,12 @@ export default function Ajustes() {
         </div>
         <label>Redondear precio de consumidor hacia arriba a múltiplos de RD$
           <input type="number" min="1" step="1" value={cfg.redondeo_precio} onChange={(e) => setCfg({ ...cfg, redondeo_precio: e.target.value })} style={{ maxWidth: 120 }} /></label>
+        <label>Si se vende más de lo que hay en inventario
+          <select value={cfg.venta_sin_existencia || 'confirmar'} onChange={(e) => setCfg({ ...cfg, venta_sin_existencia: e.target.value })} style={{ maxWidth: 520 }}>
+            <option value="confirmar">Permitir tras confirmar en el cobro (queda registrado quién lo vendió)</option>
+            <option value="solo_admin">Solo una administradora puede confirmarlo</option>
+            <option value="bloquear">No permitir vender sin existencia</option>
+          </select></label>
         <button style={{ justifySelf: 'start' }}>Guardar</button>
       </form>
 

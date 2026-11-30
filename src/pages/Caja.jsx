@@ -10,12 +10,14 @@ const leer = (k) => { try { return JSON.parse(localStorage.getItem(k)) || null; 
 
 export default function Caja() {
   // La venta en pantalla se guarda en este equipo hasta cobrarla, cotizarla, guardarla o cerrarla.
-  const { session } = useSesion();
+  const { session, admin } = useSesion();
   const claveBorrador = 'mimol-venta-actual-' + session.user.id;
   const [borrador] = useState(() => leer(claveBorrador) || {});
   const [productos, setProductos] = useState([]);
   const [categorias, setCategorias] = useState([]);
   const [clientes, setClientes] = useState([]);
+  const [modoSinExist, setModoSinExist] = useState('confirmar'); // ver Ajustes: confirmar | solo_admin | bloquear
+  const [confirmaSinExist, setConfirmaSinExist] = useState(false);
   const [busca, setBusca] = useState('');
   const [cat, setCat] = useState('');
   const [carrito, setCarrito] = useState(borrador.carrito || []);
@@ -55,12 +57,14 @@ export default function Caja() {
   }, []);
 
   async function cargar() {
-    const [p, c, cl] = await Promise.all([
+    const [p, c, cl, cfg] = await Promise.all([
       q(supabase.from('productos_precios').select('id, codigo, nombre, precio_vendedor, precio_venta_consumidor, tiene_dos_precios, existencia, categoria_id, lineas(nombre)').eq('activo', true).order('nombre')),
       q(supabase.from('categorias').select('id, nombre').eq('activa', true).order('nombre')),
       q(supabase.from('saldos_clientes').select('cliente_id, nombre, telefono, limite_credito, saldo, descuento_pct, tipo_precio').order('nombre')),
+      q(supabase.from('configuracion').select('venta_sin_existencia').single()).catch(() => null),
     ]);
     setProductos(p); setCategorias(c); setClientes(cl);
+    if (cfg?.venta_sin_existencia) setModoSinExist(cfg.venta_sin_existencia);
     // Existencia al día para los productos de la venta guardada.
     setCarrito((v) => v.map((x) => { const y = p.find((z) => z.id === x.id); return y ? { ...x, existencia: Number(y.existencia) } : x; }));
   }
@@ -121,6 +125,8 @@ export default function Caja() {
   const descuento = Math.round(subtotal * pctAdicional) / 100;
   const total = Math.max(subtotal - descuento, 0);
   const sinStock = carrito.filter((x) => x.cantidad > x.existencia);
+  // Vender más de lo que hay: según Ajustes se confirma, solo lo confirma una administradora o se bloquea.
+  const sinExistBloqueada = sinStock.length > 0 && (modoSinExist === 'bloquear' || (modoSinExist === 'solo_admin' && !admin));
   const enVenta = Object.fromEntries(carrito.map((x) => [x.id, Number(x.cantidad)]));
   const excedeCredito = pago === 'credito' && clienteSel && Number(clienteSel.limite_credito) > 0 &&
     Number(clienteSel.saldo) + total - Number(abono.monto || 0) > Number(clienteSel.limite_credito);
@@ -173,7 +179,7 @@ export default function Caja() {
   const [errorCobro, setErrorCobro] = useState('');
   const faltaEfectivo = pago === 'efectivo' && recibido !== '' && Number(recibido) < total;
   function abrirCobro() {
-    setError(''); setErrorCobro(''); setConfirmarCerrar(false);
+    setError(''); setErrorCobro(''); setConfirmarCerrar(false); setConfirmaSinExist(false);
     if (!carrito.length || guardando) return;
     if (pago === 'credito' && !cliente) return setError('Para vender a crédito elige un cliente (F3).');
     if (precioNoPermitido) return setError('El precio de vendedor solo se permite con un cliente registrado como vendedor. Elige el cliente (F3) o cambia a Consumidor.');
@@ -187,12 +193,17 @@ export default function Caja() {
     if (pago === 'credito' && !cliente) return setErrorCobro('Para vender a crédito elige un cliente.');
     if (faltaEfectivo) return setErrorCobro(`Faltan ${RD(total - Number(recibido))} para completar el pago.`);
     if (pago === 'credito' && Number(abono.monto) > total) return setErrorCobro('El abono inicial no puede ser mayor que el total.');
+    if (sinExistBloqueada) return setErrorCobro(modoSinExist === 'bloquear'
+      ? 'Hay productos sin existencia suficiente. Ajusta el inventario o registra la compra antes de facturar.'
+      : 'Hay productos sin existencia suficiente. Guarda la venta en espera (F9) para que una administradora la facture.');
+    if (sinStock.length && !confirmaSinExist) return setErrorCobro('Marca la casilla para confirmar que vendes productos sin existencia.');
     const devuelta = pago === 'efectivo' && recibido !== '' ? Number(recibido) - total : null;
     setGuardando(true);
     try {
       const venta = await q(supabase.rpc('registrar_venta', {
         p_items: carrito.map((x) => ({ producto_id: x.id, cantidad: x.cantidad, precio: x.precio, descuento: descLinea(x) })),
         p_tipo_pago: pago, p_cliente: cliente || null, p_descuento: descuento, p_tipo_precio: tipoPrecio,
+        p_confirmar_sin_existencia: sinStock.length > 0 && confirmaSinExist,
       }));
       // Abono inicial en una venta a crédito: queda ligado a esta factura.
       if (pago === 'credito' && Number(abono.monto) > 0) {
@@ -274,7 +285,7 @@ export default function Caja() {
           {lista.map((p) => (
             <button key={p.id} className={'producto' + (enVenta[p.id] ? ' en-venta' : '')} onClick={() => agregar(p)}>
               {!!enVenta[p.id] && <span className="cant-venta" aria-label={`${enVenta[p.id]} en la venta`}>{enVenta[p.id]}</span>}
-              <span>{p.nombre}<small>{p.lineas?.nombre || ''} · Exist. {Number(p.existencia)}
+              <span>{p.nombre}<small>{p.lineas?.nombre || ''} · <span className={Number(p.existencia) <= 0 ? 'exist-baja' : ''}>Exist. {Number(p.existencia)}</span>
                 {p.tiene_dos_precios && <> · {tipoPrecio === 'vendedor' ? 'Consumidor' : 'Vendedor'} {RD(precioDe(p, tipoPrecio === 'vendedor' ? 'consumidor' : 'vendedor'))}</>}</small></span>
               <b>{RD(precioDe(p))}</b>
             </button>
@@ -335,7 +346,7 @@ export default function Caja() {
           {carrito.map((x) => (
             <div key={x.id} className="venta-item">
               <span className="venta-nombre" title={x.nombre}>{x.nombre}
-                {x.cantidad > x.existencia && <small className="venta-aviso">{x.existencia > 0 ? `Solo hay ${x.existencia}` : 'Sin existencia'}</small>}</span>
+                {x.cantidad > x.existencia && <small className="venta-aviso">{x.existencia > 0 ? `Solo hay ${x.existencia}` : x.existencia < 0 ? `Sin existencia (inventario en ${x.existencia})` : 'Sin existencia'}</small>}</span>
               <input type="number" min="0" step="1" aria-label="Cantidad" title="Cantidad" value={x.cantidad}
                 className={x.cantidad > x.existencia ? 'sin-stock' : ''} onChange={(e) => cambiar(x.id, 'cantidad', e.target.value)} />
               <input type="number" min="0" step="0.01" aria-label="Precio" title="Precio unitario" value={x.precio} onChange={(e) => cambiar(x.id, 'precio', e.target.value)} />
@@ -428,10 +439,20 @@ export default function Caja() {
             <div className="cobro-resultado">Queda pendiente: <b>{RD(Math.max(total - Number(abono.monto || 0), 0))}</b></div>
             {excedeCredito && <span className="etiqueta alerta">Supera el límite de crédito de {RD(clienteSel.limite_credito)}</span>}
           </>}
+          {!!sinStock.length && <div className="cobro-sin-exist">
+            <b>{sinStock.length === 1 ? 'Un producto no tiene' : `${sinStock.length} productos no tienen`} existencia suficiente</b>
+            <ul>{sinStock.map((x) => <li key={x.id}>{x.nombre}: hay {x.existencia}, vendes {x.cantidad}</li>)}</ul>
+            {sinExistBloqueada
+              ? <small>{modoSinExist === 'bloquear'
+                  ? 'No se permite vender sin existencia. Ajusta el inventario o registra la compra primero.'
+                  : 'Solo una administradora puede facturar esta venta. Guárdala en espera (F9).'}</small>
+              : <label className="check"><input type="checkbox" checked={confirmaSinExist} onChange={(e) => { setConfirmaSinExist(e.target.checked); setErrorCobro(''); }} />
+                  Vender de todos modos (queda registrado quién lo vendió)</label>}
+          </div>}
           {errorCobro && <div className="error">{errorCobro}</div>}
           <div className="fila cobro-botones">
             <button type="button" className="sec" onClick={() => dlgCobro.current.close()}>Cerrar<kbd className="tecla">Esc</kbd></button>
-            <button type="submit" disabled={guardando || faltaEfectivo}>{guardando ? 'Facturando…' : <>Facturar<kbd className="tecla">Enter</kbd></>}</button>
+            <button type="submit" disabled={guardando || faltaEfectivo || sinExistBloqueada}>{guardando ? 'Facturando…' : <>Facturar<kbd className="tecla">Enter</kbd></>}</button>
           </div>
         </form>
       </dialog>
