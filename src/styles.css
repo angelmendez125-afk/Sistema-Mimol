@@ -277,3 +277,6 @@ button.usuario { display: flex; align-items: center; gap: 8px; background: none 
 button.usuario:hover { background: var(--verde-claro) !important; }
 button.usuario > span:last-child { display: grid; line-height: 1.15; font-size: .9rem; }
 button.usuario small { color: var(--gris); font-size: .75rem; }
+/* Seguir agregando: dentro del panel de venta, solo en celular (no tapa Cobrar) */
+.seguir-agregando { display: none !important; }
+@media (max-width: 860px) { .seguir-agregando { display: inline-flex !important; justify-content: center; width: 100%; } }
