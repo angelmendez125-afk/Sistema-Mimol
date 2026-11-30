@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { supabase, RD, q } from '../supabase.js';
+import { BarChart3 } from 'lucide-react';
 
 const iso = (d) => d.toLocaleDateString('en-CA');
 const rangos = {
@@ -30,7 +31,7 @@ export default function Reportes() {
 
   return (
     <div>
-      <h1>Reportes</h1>
+      <h1 className="titulo"><BarChart3 size={24} aria-hidden="true" />Reportes</h1>
       <div className="tarjeta fila">
         <label>Desde<input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} /></label>
         <label>Hasta<input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} /></label>

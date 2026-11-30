@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import Busqueda from '../Busqueda.jsx';
 import { supabase, RD, q } from '../supabase.js';
 import { useSesion } from '../App.jsx';
+import { Users } from 'lucide-react';
 
 const vacio = { id: null, nombre: '', telefono: '', correo: '', documento: '', limite_credito: 0, descuento_pct: 0, tipo_precio: 'consumidor', notas: '' };
 const wa = (tel) => { const t = (tel || '').replace(/\D/g, ''); return t.length === 10 ? '1' + t : t; };
@@ -60,7 +61,7 @@ export default function Clientes() {
   return (
     <div>
       <div className="fila" style={{ justifyContent: 'space-between' }}>
-        <h1>Clientes</h1>
+        <h1 className="titulo"><Users size={24} aria-hidden="true" />Clientes</h1>
         <button style={{ flex: 0 }} onClick={() => { setForm(vacio); dlg.current.showModal(); }}>Nuevo cliente</button>
       </div>
       <div className="tarjeta fila">
