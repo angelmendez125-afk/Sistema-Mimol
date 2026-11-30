@@ -58,9 +58,10 @@ export default function App() {
         <img src={import.meta.env.BASE_URL + "logo-marca.jpg"} alt="Mimol" className="logo" />
         <nav>{links.map(([to, t, Icono]) => <NavLink key={to} to={to} end><Icono size={18} strokeWidth={2} aria-hidden="true" />{t}</NavLink>)}</nav>
         <div className="quien">
-          <span className="avatar" aria-hidden="true">{inicial}</span>
-          <span><b>{perfil.nombre}</b><small>{admin ? 'Administradora' : 'Cajera'}</small></span>
-          <button className="sec mini icono" onClick={() => dlgClave.current.showModal()} title="Cambiar mi contraseña"><KeyRound size={15} aria-hidden="true" />Mi contraseña</button>
+          <button type="button" className="usuario" onClick={() => dlgClave.current.showModal()} title="Mi cuenta: cambiar mi contraseña">
+            <span className="avatar" aria-hidden="true">{inicial}</span>
+            <span><b>{perfil.nombre}</b><small>{admin ? 'Administradora' : 'Cajera'}</small></span>
+          </button>
           <button className="sec mini icono" onClick={() => supabase.auth.signOut()} title="Cierra esta sesión para que entre otra persona"><LogOut size={15} aria-hidden="true" />Cambiar usuario · Salir</button>
         </div>
       </header>
