@@ -12,6 +12,7 @@ y reportes de ganancia por categoría y por socia.
 | Ventas | Todas | Historial por fechas, reimprimir, compartir; anular (administradora, devuelve el inventario) |
 | Clientes | Todas | Registro, saldo y compras; editar (administradora) |
 | Por cobrar | Todas | Clientes con balance y antigüedad, abonos a una o varias facturas con recibo 80 mm, historial de pagos, estado de cuenta (carta y 80 mm) para imprimir o compartir, recordatorio por WhatsApp |
+| Cuadre de caja | Todas | Abrir turno con fondo inicial, entradas y salidas de efectivo, cierre contando billetes y monedas: compara con ventas de contado y abonos en efectivo y muestra sobrante o faltante; corte parcial y reporte 80 mm; historial de cierres |
 | Inventario | Todas | Existencias y alertas de mínimo; crear, editar y ajustar (administradora) |
 | Compras | Administradora | Entrada de mercancía: suma existencia, actualiza costo y registra la inversión por socia |
 | Reportes | Administradora | Ventas, costo y ganancia por categoría y línea; cuadre entre socias; más vendidos; por cobrar |
@@ -26,7 +27,7 @@ y reportes de ganancia por categoría y por socia.
 
 ## Estructura
 
-- `supabase/migrations/`: base de datos, funciones (`registrar_venta`, `registrar_compra`, `anular_compra`, `corregir_compra`, `anular_venta`, `registrar_abono`, `ajustar_inventario`, `reporte_periodo`) y seguridad por filas.
+- `supabase/migrations/`: base de datos, funciones (`registrar_venta`, `registrar_compra`, `anular_compra`, `corregir_compra`, `anular_venta`, `registrar_abono`, `abrir_turno_caja`, `movimiento_caja`, `cerrar_turno_caja`, `ajustar_inventario`, `reporte_periodo`) y seguridad por filas.
 - `supabase/seed.sql`: socias, categorías, líneas y los 116 productos de los Excel (existencia de criollos en 0: las unidades del Excel eran de ejemplo).
 - `supabase/functions/crear-usuario`: crea usuarios desde Ajustes.
 - `src/`: aplicación React (Vite). `src/excelProductos.js`: plantilla de Excel para cargar productos.

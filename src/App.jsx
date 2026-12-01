@@ -10,8 +10,9 @@ import Ventas from './pages/Ventas.jsx';
 import Reportes from './pages/Reportes.jsx';
 import Ajustes from './pages/Ajustes.jsx';
 import CuentasPorCobrar from './pages/CuentasPorCobrar.jsx';
+import CuadreCaja from './pages/CuadreCaja.jsx';
 import BarraEstado from './BarraEstado.jsx';
-import { ShoppingCart, Receipt, Users, Package, Truck, BarChart3, Settings, Menu, KeyRound, LogOut, HandCoins } from 'lucide-react';
+import { ShoppingCart, Receipt, Users, Package, Truck, BarChart3, Settings, Menu, KeyRound, LogOut, HandCoins, Calculator } from 'lucide-react';
 
 const Sesion = createContext(null);
 export const useSesion = () => useContext(Sesion);
@@ -50,16 +51,17 @@ export default function App() {
   const admin = perfil.rol === 'administradora';
   const principales = [['/', 'Caja', ShoppingCart], ['/ventas', 'Ventas', Receipt], ['/clientes', 'Clientes', Users], ['/productos', 'Inventario', Package]];
   const cobros = ['/cobros', 'Por cobrar', HandCoins];
-  const extras = [cobros, ...(admin ? [['/compras', 'Compras', Truck], ['/reportes', 'Reportes', BarChart3], ['/ajustes', 'Ajustes', Settings]] : [])];
+  const cuadre = ['/cuadre', 'Cuadre de caja', Calculator, 'Cuadre'];
+  const extras = [cobros, cuadre, ...(admin ? [['/compras', 'Compras', Truck], ['/reportes', 'Reportes', BarChart3], ['/ajustes', 'Ajustes', Settings]] : [])];
   const inicial = (perfil.nombre || '?').trim().charAt(0).toUpperCase();
-  // En la computadora, Por cobrar va junto a Clientes; en el celular queda en el menú Más.
-  const links = [...principales.slice(0, 3), cobros, ...principales.slice(3), ...extras.slice(1)];
+  // En la computadora, Por cobrar y Cuadre van junto a Clientes; en el celular quedan en el menú Más.
+  const links = [...principales.slice(0, 3), cobros, cuadre, ...principales.slice(3), ...extras.slice(2)];
 
   return (
     <Sesion.Provider value={{ session, perfil, admin }}>
       <header className="barra" ref={barra}>
         <img src={import.meta.env.BASE_URL + "logo-marca.jpg"} alt="Mimol" className="logo" />
-        <nav>{links.map(([to, t, Icono]) => <NavLink key={to} to={to} end><Icono size={18} strokeWidth={2} aria-hidden="true" />{t}</NavLink>)}</nav>
+        <nav>{links.map(([to, t, Icono, corto]) => <NavLink key={to} to={to} end title={t}><Icono size={18} strokeWidth={2} aria-hidden="true" />{corto || t}</NavLink>)}</nav>
         <div className="quien">
           <button type="button" className="usuario" onClick={() => dlgClave.current.showModal()} title="Mi cuenta: cambiar mi contraseña">
             <span className="avatar" aria-hidden="true">{inicial}</span>
@@ -94,6 +96,7 @@ export default function App() {
           <Route path="/ventas" element={<Ventas />} />
           <Route path="/clientes" element={<Clientes />} />
           <Route path="/cobros" element={<CuentasPorCobrar />} />
+          <Route path="/cuadre" element={<CuadreCaja />} />
           <Route path="/productos" element={<Productos />} />
           {admin && <Route path="/compras" element={<Compras />} />}
           {admin && <Route path="/reportes" element={<Reportes />} />}
