@@ -461,10 +461,16 @@ a.boton.sec:hover { background: var(--verde-claro); }
 .be-caja.cerrada { color: #ffd9a8; }
 /* Con Cuadre en el menú: en pantallas medianas el menú se compacta para que quepan todas las opciones. */
 @media (min-width: 701px) and (max-width: 1500px) {
-  .barra nav a { padding: 8px 9px; gap: 5px; font-size: .88rem; }
+  .barra nav a { padding: 8px 8px; gap: 5px; font-size: .88rem; }
   .barra .quien small { display: none; }
 }
-@media (min-width: 701px) and (max-width: 1340px) { .barra nav a svg { display: none; } }
+/* En pantallas medianas (laptop) los íconos del menú se achican en vez de ocultarse. */
+@media (min-width: 701px) and (max-width: 1340px) {
+  .barra nav a { padding: 7px 7px; gap: 4px; font-size: .85rem; }
+  .barra nav a svg { width: 15px; height: 15px; }
+}
+/* En pantallas chicas (tableta) no caben: ahí el menú queda solo con texto, como antes. */
+@media (min-width: 701px) and (max-width: 1279px) { .barra nav a svg { display: none; } }
 .cq-den-nombre svg { flex: 0 0 auto; }
 .cq-resultado .cq-dif.grande { flex-wrap: wrap; row-gap: 0; white-space: normal; }
 
