@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff } from 'lucide-react';
 import { supabase } from '../supabase.js';
 
 // Los navegadores ofrecen guardar la contraseña cuando ven un <input type="password">.
@@ -8,7 +8,6 @@ import { supabase } from '../supabase.js';
 // Si un navegador no lo admite, se usa type="password" con autocomplete="new-password".
 const OCULTA_CON_CSS = typeof CSS !== 'undefined' && CSS.supports?.('-webkit-text-security', 'disc');
 const ULTIMO = 'mimol.ultimoUsuario';
-const inicial = (n) => (n || '?').trim().charAt(0).toUpperCase();
 
 /** Campo de contraseña que el navegador no reconoce como tal (no ofrece guardarla). */
 function CampoClave({ valor, onCambio, autoFocus }) {
@@ -47,11 +46,16 @@ export default function Login() {
     supabase.rpc('usuarios_para_entrar').then(({ data, error }) => {
       if (error || !data?.length) { setConCorreo(true); setUsuarios([]); return; }
       setUsuarios(data);
+      const u = data.find((x) => x.id === ultimo.current);
+      if (u) setElegido(u);
     });
   }, []);
 
-  function elegir(u) { setElegido(u); setClave(''); setError(''); }
-  function volver() { setElegido(null); setClave(''); setError(''); }
+  function elegir(u) {
+    setElegido(u); setClave(''); setError('');
+    if (u) setTimeout(() => document.querySelector('input[name=mimol-clave]')?.focus(), 0);
+  }
+  function volver() { setClave(''); setError(''); }
 
   async function entrar(e) {
     e.preventDefault();
@@ -77,41 +81,27 @@ export default function Login() {
         {logo}
         {usuarios === null && <p className="nota">Cargando usuarios…</p>}
 
-        {usuarios && !conCorreo && !elegido && (
-          <>
-            <h2>¿Quién va a entrar?</h2>
-            <div className="lista-usuarios">
-              {usuarios.map((u) => (
-                <button key={u.id} type="button" className={'usuario-entrada' + (u.id === ultimo.current ? ' ultimo' : '')} onClick={() => elegir(u)}>
-                  <span className="avatar" aria-hidden="true">{inicial(u.nombre)}</span>
-                  <span>{u.nombre}</span>
-                </button>
-              ))}
-            </div>
-            <button type="button" className="enlace" onClick={() => setConCorreo(true)}>Entrar con correo</button>
-          </>
-        )}
-
-        {(elegido || conCorreo) && (
+        {(usuarios?.length > 0 || conCorreo) && (
           <form onSubmit={entrar} autoComplete="off" style={{ display: 'grid', gap: 12 }}>
-            {elegido && !conCorreo ? (
-              <div className="elegido">
-                <button type="button" className="sec icono-solo" onClick={volver} title="Elegir otro usuario" aria-label="Elegir otro usuario">
-                  <ArrowLeft size={18} aria-hidden="true" />
-                </button>
-                <span className="avatar" aria-hidden="true">{inicial(elegido.nombre)}</span>
-                <strong>{elegido.nombre}</strong>
-              </div>
+            {!conCorreo ? (
+              <label>Usuario
+                <select value={elegido?.id ?? ''} required autoComplete="off" name="mimol-usuario"
+                  onChange={(e) => elegir(usuarios.find((u) => u.id === e.target.value) ?? null)}>
+                  <option value="" disabled>Elige tu nombre…</option>
+                  {usuarios.map((u) => <option key={u.id} value={u.id}>{u.nombre}</option>)}
+                </select>
+              </label>
             ) : (
               <label>Correo<input type="email" value={correo} onChange={(e) => setCorreo(e.target.value)} required
                 autoComplete="off" name="mimol-correo" data-lpignore="true" data-1p-ignore="true" /></label>
             )}
-            <CampoClave valor={clave} onCambio={setClave} autoFocus />
+            <CampoClave valor={clave} onCambio={setClave} autoFocus={!!elegido} />
             {error && <div className="error">{error}</div>}
             <button disabled={cargando}>{cargando ? 'Entrando…' : 'Entrar'}</button>
             {conCorreo && usuarios?.length > 0 && (
               <button type="button" className="enlace" onClick={() => { setConCorreo(false); volver(); }}>Elegir de la lista de usuarios</button>
             )}
+            {!conCorreo && <button type="button" className="enlace" onClick={() => { setConCorreo(true); volver(); }}>Entrar con correo</button>}
           </form>
         )}
       </div>

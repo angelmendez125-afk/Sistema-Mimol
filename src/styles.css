@@ -470,14 +470,7 @@ a.boton.sec:hover { background: var(--verde-claro); }
 
 /* ───────────── Pantalla de entrada: elegir usuario y escribir contraseña ───────────── */
 .entrada { width: min(400px, 100%); display: grid; gap: 14px; text-align: left; }
-.entrada h2 { font-size: 1.05rem; text-align: center; margin: 0; }
 .entrada .nota { text-align: center; color: var(--gris); }
-.lista-usuarios { display: grid; gap: 8px; max-height: 50vh; overflow-y: auto; }
-.usuario-entrada { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; text-align: left;
-  background: white; color: var(--tinta); border: 1px solid var(--linea); font-size: 1rem; }
-.usuario-entrada:hover, .usuario-entrada:focus-visible { border-color: var(--verde); background: var(--verde-claro); }
-.usuario-entrada.ultimo { border-color: var(--verde-2); }
-.entrada .elegido { display: flex; align-items: center; gap: 10px; font-size: 1.05rem; }
 .clave-entrada { display: flex; gap: 6px; }
 .clave-entrada input { flex: 1; }
 .clave-oculta { -webkit-text-security: disc; text-security: disc; }
