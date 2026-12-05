@@ -6,7 +6,7 @@ export const COLUMNAS = [
   { clave: 'nombre', titulo: 'Nombre *', ancho: 40 },
   { clave: 'categoria', titulo: 'Categoría *', ancho: 16 },
   { clave: 'linea', titulo: 'Línea', ancho: 14 },
-  { clave: 'precio', titulo: 'Precio vendedor *', ancho: 16 },
+  { clave: 'precio', titulo: 'Precio de venta *', ancho: 16 },
   { clave: 'costo', titulo: 'Costo', ancho: 12 },
   { clave: 'minimo', titulo: 'Mínimo', ancho: 10 },
   { clave: 'precio_consumidor', titulo: 'Precio consumidor fijo', ancho: 22 },
@@ -38,7 +38,9 @@ export async function descargarPlantilla(productos, categorias, lineas) {
     ['Cada fila es un producto. Para agregar, escribe filas nuevas debajo.', null],
     ['Si la fila tiene un código que ya existe, ese producto se actualiza.', null],
     ['Sin código, se busca por nombre, categoría y línea.', null],
-    ['Precio consumidor fijo vacío = se calcula con la regla de la categoría o línea.', null],
+    ['Precio de venta: el precio del producto. En Moda (y toda categoría sin regla de consumidor) es el único precio.', null],
+    ['En categorías con dos precios (p. ej. naturales), el precio de venta es el de vendedor.', null],
+    ['Precio consumidor fijo vacío = se calcula con la regla de la categoría o línea. En Moda déjalo vacío.', null],
     ['La existencia no va aquí: cárgala en Compras.', null],
   ];
   await writeExcelFile([
@@ -83,7 +85,7 @@ export async function leerPlantilla(archivo, productos, categorias, lineas) {
   const titulos = hoja[iTitulo].map(normal);
   const pos = Object.fromEntries(COLUMNAS.map((c) => [c.clave, titulos.indexOf(normal(c.titulo))]));
   // Acepta también títulos cortos ("Precio", "Lleva ITBIS", "Activo").
-  const alias = { precio: ['precio', 'precio vendedor'], aplica_itbis: ['lleva itbis', 'itbis'], activo: ['activo'], precio_consumidor: ['precio consumidor'] };
+  const alias = { precio: ['precio', 'precio vendedor', 'precio de venta', 'precio venta'], aplica_itbis: ['lleva itbis', 'itbis'], activo: ['activo'], precio_consumidor: ['precio consumidor'] };
   Object.entries(alias).forEach(([k, ts]) => { if (pos[k] < 0) pos[k] = titulos.findIndex((t) => ts.includes(t)); });
   if (pos.categoria < 0) throw new Error('Falta la columna "Categoría".');
 
