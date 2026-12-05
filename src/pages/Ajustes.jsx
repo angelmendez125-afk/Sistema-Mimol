@@ -65,6 +65,12 @@ export default function Ajustes() {
     ok(`${fila.nombre}: regla de precio de consumidor guardada.`);
   });
 
+  // Si el % de descuento automático del cliente se aplica a esta categoría.
+  const guardarDescCliente = (fila, acepta) => run(async () => {
+    await q(supabase.from('categorias').update({ acepta_descuento_cliente: acepta }).eq('id', fila.id)); await cargar();
+    ok(`${fila.nombre}: el descuento del cliente ${acepta ? 'se aplica' : 'ya no se aplica'}.`);
+  });
+
   const suma = Object.values(nuevaCat.reparto).reduce((s, v) => s + Number(v || 0), 0);
   const crearCategoria = (e) => { e.preventDefault(); run(async () => {
     if (suma !== 100) throw new Error('El reparto entre socias debe sumar 100%.');
@@ -182,14 +188,17 @@ export default function Ajustes() {
       <div className="tarjeta tabla">
         <h2>Categorías y reparto</h2>
         <table>
-          <thead><tr><th>Categoría / línea</th><th>Reparto</th><th>Precio de consumidor</th></tr></thead>
+          <thead><tr><th>Categoría / línea</th><th>Reparto</th><th>Precio de consumidor</th><th title="Si el % de descuento del cliente se aplica a los productos de esta categoría">Desc. cliente</th></tr></thead>
           <tbody>{categorias.flatMap((c) => [
             <tr key={c.id}><td><b>{c.nombre}</b></td>
               <td>{c.categoria_reparto.map((r) => `${r.socias.nombre} ${+r.porcentaje}%`).join(' · ')}</td>
-              <td><Regla fila={c} heredada={false} onGuardar={(cambios) => guardarRegla('categorias', c, cambios)} /></td></tr>,
+              <td><Regla fila={c} heredada={false} onGuardar={(cambios) => guardarRegla('categorias', c, cambios)} /></td>
+              <td><label style={{ display: 'flex', gap: 6, alignItems: 'center', whiteSpace: 'nowrap' }}>
+                <input type="checkbox" checked={c.acepta_descuento_cliente !== false} onChange={(e) => guardarDescCliente(c, e.target.checked)} />
+                {c.acepta_descuento_cliente !== false ? 'Se aplica' : 'No se aplica'}</label></td></tr>,
             ...c.lineas.map((l) => (
               <tr key={l.id}><td style={{ paddingLeft: 24 }}>↳ {l.nombre}</td><td></td>
-                <td><Regla fila={l} heredada onGuardar={(cambios) => guardarRegla('lineas', l, cambios)} /></td></tr>)),
+                <td><Regla fila={l} heredada onGuardar={(cambios) => guardarRegla('lineas', l, cambios)} /></td><td></td></tr>)),
           ])}</tbody>
         </table>
         <form className="fila" onSubmit={crearCategoria} style={{ marginTop: 12 }}>

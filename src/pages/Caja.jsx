@@ -59,7 +59,7 @@ export default function Caja() {
   async function cargar() {
     const [p, c, cl, cfg] = await Promise.all([
       q(supabase.from('productos_precios').select('id, codigo, nombre, precio_vendedor, precio_venta_consumidor, tiene_dos_precios, existencia, categoria_id, lineas(nombre)').eq('activo', true).order('nombre')),
-      q(supabase.from('categorias').select('id, nombre').eq('activa', true).order('nombre')),
+      q(supabase.from('categorias').select('id, nombre, acepta_descuento_cliente').eq('activa', true).order('nombre')),
       q(supabase.from('saldos_clientes').select('cliente_id, nombre, telefono, limite_credito, saldo, descuento_pct, tipo_precio').order('nombre')),
       q(supabase.from('configuracion').select('venta_sin_existencia').single()).catch(() => null),
     ]);
@@ -116,7 +116,10 @@ export default function Caja() {
   const esVendedor = clienteSel?.tipo_precio === 'vendedor';
   const precioNoPermitido = tipoPrecio === 'vendedor' && !esVendedor;
   const pctCliente = Number(clienteSel?.descuento_pct || 0);
-  const descLinea = (x) => Math.round(x.cantidad * x.precio * pctCliente) / 100;
+  // Las categorías marcadas en Ajustes como "sin descuento de cliente" no llevan el % del cliente.
+  const sinDescCliente = new Set(categorias.filter((c) => c.acepta_descuento_cliente === false).map((c) => c.id));
+  const pctDe = (x) => (sinDescCliente.has(productos.find((p) => p.id === x.id)?.categoria_id) ? 0 : pctCliente);
+  const descLinea = (x) => Math.round(x.cantidad * x.precio * pctDe(x)) / 100;
   const bruto = carrito.reduce((s, x) => s + x.cantidad * x.precio, 0);
   const descClientes = carrito.reduce((s, x) => s + descLinea(x), 0);
   const subtotal = bruto - descClientes;
@@ -350,7 +353,7 @@ export default function Caja() {
               <input type="number" min="0" step="1" aria-label="Cantidad" title="Cantidad" value={x.cantidad}
                 className={x.cantidad > x.existencia ? 'sin-stock' : ''} onChange={(e) => cambiar(x.id, 'cantidad', e.target.value)} />
               <input type="number" min="0" step="0.01" aria-label="Precio" title="Precio unitario" value={x.precio} onChange={(e) => cambiar(x.id, 'precio', e.target.value)} />
-              <b className="venta-importe" title={pctCliente > 0 ? `Incluye descuento de ${pctCliente}%: -${RD(descLinea(x))}` : ''}>{RD(x.cantidad * x.precio - descLinea(x))}</b>
+              <b className="venta-importe" title={pctDe(x) > 0 ? `Incluye descuento de ${pctDe(x)}%: -${RD(descLinea(x))}` : ''}>{RD(x.cantidad * x.precio - descLinea(x))}</b>
               <button className="mini sec venta-quitar" title="Quitar" aria-label={'Quitar ' + x.nombre} onClick={() => cambiar(x.id, 'cantidad', 0)}>✕</button>
             </div>
           ))}
