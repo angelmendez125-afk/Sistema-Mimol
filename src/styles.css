@@ -467,3 +467,12 @@ a.boton.sec:hover { background: var(--verde-claro); }
 @media (min-width: 701px) and (max-width: 1340px) { .barra nav a svg { display: none; } }
 .cq-den-nombre svg { flex: 0 0 auto; }
 .cq-resultado .cq-dif.grande { flex-wrap: wrap; row-gap: 0; white-space: normal; }
+
+/* ───────────── Pantalla de entrada: elegir usuario y escribir contraseña ───────────── */
+.entrada { width: min(400px, 100%); display: grid; gap: 14px; text-align: left; }
+.entrada .nota { text-align: center; color: var(--gris); }
+.clave-entrada { display: flex; gap: 6px; }
+.clave-entrada input { flex: 1; }
+.clave-oculta { -webkit-text-security: disc; text-security: disc; }
+.icono-solo { display: inline-grid; place-items: center; padding: 8px; }
+button.enlace { background: none; border: 0; color: var(--verde); text-decoration: underline; padding: 4px; font-weight: 500; justify-self: center; }
