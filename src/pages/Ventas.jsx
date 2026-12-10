@@ -19,6 +19,7 @@ export default function Ventas() {
     const fin = new Date(hasta + 'T00:00'); fin.setDate(fin.getDate() + 1);
     setVentas(await q(supabase.from('ventas')
       .select('id, numero, fecha, total, tipo_pago, estado, clientes(nombre), perfiles(nombre), venta_detalle(cantidad, precio, productos(nombre))')
+      .eq('saldo_anterior', false)
       .gte('fecha', new Date(desde + 'T00:00').toISOString()).lt('fecha', fin.toISOString())
       .order('fecha', { ascending: false })));
   }

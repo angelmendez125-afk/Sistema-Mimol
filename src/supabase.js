@@ -13,3 +13,8 @@ export async function q(promise) {
   if (error) throw new Error(error.message);
   return data;
 }
+
+/** Nombre de una factura a crédito. Los saldos traídos de la aplicación anterior tienen número negativo. */
+export const nombreFactura = (n) => (Number(n) < 0 ? 'Saldo anterior' : `Factura #${n}`);
+/** Versión corta para listas: "#12" o "Saldo anterior". */
+export const refFactura = (n) => (Number(n) < 0 ? 'Saldo anterior' : `#${n}`);

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import Busqueda from '../Busqueda.jsx';
-import { supabase, RD, q } from '../supabase.js';
+import { supabase, RD, q, nombreFactura, refFactura } from '../supabase.js';
 import { agruparPagos, dias, estadoDeCuenta, formaPago, reciboAbono } from '../cobros.js';
 import {
   HandCoins, ArrowLeft, FileText, Printer, Share2, Download, MessageCircle, Receipt, CheckCircle2, Clock, Wallet, CalendarCheck, Users,
@@ -190,7 +190,7 @@ export default function CuentasPorCobrar() {
                   return (
                     <label key={f.venta_id} className={'cxc-factura' + (on ? ' marcada' : '')}>
                       <input type="checkbox" checked={on} onChange={() => marcar(f.venta_id)} />
-                      <span className="cxc-fnum"><b>Factura #{f.numero}</b><small>{fechaCorta(f.fecha)} · <span className={'etiqueta ' + antiguedad(d)}>{d} día{d === 1 ? '' : 's'}</span></small></span>
+                      <span className="cxc-fnum"><b>{nombreFactura(f.numero)}</b><small>{fechaCorta(f.fecha)} · <span className={'etiqueta ' + antiguedad(d)}>{d} día{d === 1 ? '' : 's'}</span></small></span>
                       <span className="cxc-fmontos"><small>Total {RD(f.total)}{Number(f.abonado) > 0 && <> · abonado {RD(f.abonado)}</>}</small><b>{RD(f.pendiente)}</b></span>
                     </label>
                   );
@@ -209,7 +209,7 @@ export default function CuentasPorCobrar() {
                     <span className="cxc-pago-icono" aria-hidden="true"><Receipt size={16} /></span>
                     <span className="cxc-fnum">
                       <b>{p.recibo ? `Recibo #${p.recibo}` : p.inicial ? 'Abono inicial' : 'Abono'}</b>
-                      <small>{fechaHora(p.fecha)} · {formaPago[p.tipo_pago]}{p.facturas.length ? ` · Fact. ${p.facturas.map((f) => '#' + f.numero).join(', ')}` : ''}{p.cajera ? ` · ${p.cajera}` : ''}</small>
+                      <small>{fechaHora(p.fecha)} · {formaPago[p.tipo_pago]}{p.facturas.length ? ` · Fact. ${p.facturas.map((f) => refFactura(f.numero)).join(', ')}` : ''}{p.cajera ? ` · ${p.cajera}` : ''}</small>
                       {p.notas && !p.inicial && <small className="cxc-nota">{p.notas}</small>}
                     </span>
                     <span className="cxc-pago-monto"><b>{RD(p.monto)}</b>
@@ -246,7 +246,7 @@ export default function CuentasPorCobrar() {
             </div>
             {reparto.length > 0 && (
               <div className="cxc-reparto"><span>Se aplica a</span>
-                {reparto.map((f) => <div key={f.venta_id}><span>Factura #{f.numero}{f.aplica >= Number(f.pendiente) ? <> <span className="etiqueta">Saldada</span></> : ''}</span><b>{RD(f.aplica)}</b></div>)}
+                {reparto.map((f) => <div key={f.venta_id}><span>{nombreFactura(f.numero)}{f.aplica >= Number(f.pendiente) ? <> <span className="etiqueta">Saldada</span></> : ''}</span><b>{RD(f.aplica)}</b></div>)}
                 <div className="cxc-reparto-total"><span>Balance después</span><b>{RD(Math.max(saldoCli - Number(abono.monto || 0), 0))}</b></div>
               </div>
             )}
@@ -259,7 +259,7 @@ export default function CuentasPorCobrar() {
         ) : (
           <div style={{ display: 'grid', gap: 12 }}>
             <div className="cxc-hecho"><CheckCircle2 size={40} aria-hidden="true" /><h2>Abono registrado</h2>
-              <p>Recibo #{hecho.recibo} · {RD(hecho.monto)} aplicado a la{hecho.facturas.length > 1 ? 's' : ''} factura{hecho.facturas.length > 1 ? 's' : ''} {hecho.facturas.map((n) => '#' + n).join(', ')}</p></div>
+              <p>Recibo #{hecho.recibo} · {RD(hecho.monto)} aplicado a {hecho.facturas.map((n) => refFactura(n)).join(', ')}</p></div>
             <div className="cobro-total"><span>Nuevo balance de {actual?.nombre || detalle?.cli.nombre}</span><b>{RD(hecho.saldo)}</b></div>
             <div className="cxc-acciones">
               <button type="button" className="icono" onClick={() => accion(() => reciboAbono(hecho.recibo, 'imprimir'))}><Printer size={16} aria-hidden="true" />Imprimir recibo</button>
