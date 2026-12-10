@@ -12,6 +12,7 @@ import Ajustes from './pages/Ajustes.jsx';
 import CuentasPorCobrar from './pages/CuentasPorCobrar.jsx';
 import CuadreCaja from './pages/CuadreCaja.jsx';
 import BarraEstado from './BarraEstado.jsx';
+import CompartirListo from './CompartirListo.jsx';
 import { ShoppingCart, Receipt, Users, Package, Truck, BarChart3, Settings, Menu, KeyRound, LogOut, HandCoins, Calculator } from 'lucide-react';
 
 const Sesion = createContext(null);
@@ -104,6 +105,7 @@ export default function App() {
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>
       </main>
+      <CompartirListo />
       <BarraEstado perfil={perfil} admin={admin} />
     </Sesion.Provider>
   );
