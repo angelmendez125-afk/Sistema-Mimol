@@ -129,12 +129,12 @@ export default function Clientes() {
     <div>
       <div className="fila" style={{ justifyContent: 'space-between' }}>
         <h1 className="titulo"><Users size={24} aria-hidden="true" />Clientes</h1>
-        <div style={{ display: 'flex', gap: 6, flex: 0 }}>
-          {admin && <button className="sec icono" style={{ whiteSpace: 'nowrap' }} onClick={() => archivo.current.click()}
+        <div className="cli-acciones">
+          {admin && <button className="sec icono" onClick={() => archivo.current.click()}
             title="Cargar desde Excel lo que los clientes ya debían en la aplicación anterior">
-            <FileSpreadsheet size={16} aria-hidden="true" />Importar saldos anteriores</button>}
+            <FileSpreadsheet size={16} aria-hidden="true" />Importar saldos<span className="solo-ancho"> anteriores</span></button>}
           <input ref={archivo} type="file" accept=".xlsx" hidden onChange={abrirExcel} />
-          <button style={{ whiteSpace: 'nowrap' }} onClick={() => { setForm(vacio); dlg.current.showModal(); }}>Nuevo cliente</button>
+          <button onClick={() => { setForm(vacio); dlg.current.showModal(); }}>Nuevo cliente</button>
         </div>
       </div>
       <div className="tarjeta fila">
@@ -169,11 +169,11 @@ export default function Clientes() {
           </div>
           <div className="rejilla" style={{ marginTop: 12, alignItems: 'start' }}>
             <div className="tabla"><h3>Compras</h3><table><tbody>{detalle.ventas.map((v) => (
-              <tr key={v.id}><td>{v.saldo_anterior ? <b>Saldo anterior</b> : refFactura(v.numero)}</td><td>{new Date(v.fecha).toLocaleDateString('es-DO')}</td>
+              <tr key={v.id}><td>{v.saldo_anterior ? <b>Saldo anterior</b> : refFactura(v.numero)}<br /><small>{v.saldo_anterior && /^\S+ de la app anterior$/.test(v.notas || '') ? v.notas.split(' ')[0] + ' · ' : ''}{new Date(v.fecha).toLocaleDateString('es-DO')}</small></td>
                 <td>{v.saldo_anterior ? <span className="etiqueta" title={v.notas || ''}>App anterior</span>
                   : v.tipo_pago === 'credito' ? <span className="etiqueta aviso">Crédito</span> : v.tipo_pago}{v.estado === 'anulada' && <span className="etiqueta alerta">{v.saldo_anterior ? 'Quitado' : 'Anulada'}</span>}
                   {admin && v.saldo_anterior && v.estado === 'completada' && <> <button type="button" className="mini sec" onClick={() => quitarSaldo(v)}>Quitar</button></>}</td>
-                <td className="num">{RD(v.total)}</td></tr>))}</tbody></table></div>
+                <td className="num" style={{ whiteSpace: 'nowrap' }}>{RD(v.total)}</td></tr>))}</tbody></table></div>
             <div className="tabla"><h3>Abonos</h3><table><tbody>{detalle.abonos.map((a) => (
               <tr key={a.id}><td>{new Date(a.fecha).toLocaleDateString('es-DO')}</td><td>{a.tipo_pago}</td><td className="num">{RD(a.monto)}</td></tr>))}</tbody></table></div>
           </div>
