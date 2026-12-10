@@ -491,3 +491,13 @@ button.enlace { background: none; border: 0; color: var(--verde); text-decoratio
   .cli-acciones > button { flex: 1 1 0; }
   .solo-ancho { display: none; }
 }
+
+/* Aviso "PDF listo: Compartir ahora" (cuando el celular pide un toque nuevo para compartir). */
+.compartir-listo {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--alto-estado) + 16px); z-index: 30;
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center;
+  width: min(560px, calc(100% - 24px)); padding: 12px 14px; background: var(--papel);
+  border: 2px solid var(--verde); border-radius: var(--radio); box-shadow: var(--sombra-alta);
+}
+.compartir-listo > span { flex: 1 1 200px; overflow-wrap: anywhere; }
+@media (max-width: 700px) { .compartir-listo { bottom: calc(96px + env(safe-area-inset-bottom)); } }

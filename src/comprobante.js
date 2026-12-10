@@ -153,18 +153,8 @@ export async function descargar(id, tipo) {
 /** Comparte el PDF con el menú del dispositivo (WhatsApp, correo, etc.). */
 export async function compartir(id, tipo) {
   const { doc, nombre, datos } = await generar(id, tipo);
-  const archivo = new File([doc.output('blob')], nombre, { type: 'application/pdf' });
   const texto = `Hola${datos.venta.clientes ? ' ' + datos.venta.clientes.nombre : ''}, gracias por tu compra en Mimol. Total: ${RD(datos.venta.total)}.`;
-  if (navigator.canShare && navigator.canShare({ files: [archivo] })) {
-    await navigator.share({ files: [archivo], title: nombre, text: texto });
-    return 'compartido';
-  }
-  // Computadora sin menú de compartir: descarga el PDF y abre WhatsApp con el mensaje.
-  doc.save(nombre);
-  const tel = (datos.venta.clientes?.telefono || '').replace(/\D/g, '');
-  const num = tel.length === 10 ? '1' + tel : tel;
-  window.open(`https://wa.me/${num}?text=${encodeURIComponent(texto + ' Te envío el comprobante adjunto.')}`, '_blank');
-  return 'descargado';
+  return compartirPdf(doc, nombre, texto, datos.venta.clientes?.telefono, ' Te envío el comprobante adjunto.');
 }
 
 /* ───────────── Cotizaciones ───────────── */
@@ -237,30 +227,48 @@ export async function descargarCotizacion(id) {
 
 export async function compartirCotizacion(id) {
   const { doc, nombre, datos } = await generarCotizacion(id);
-  const archivo = new File([doc.output('blob')], nombre, { type: 'application/pdf' });
   const c = datos.cot.clientes;
   const texto = `Hola${c ? ' ' + c.nombre : ''}, te comparto la cotización de Mimol. Total: ${RD(datos.cot.total)}.`;
-  if (navigator.canShare && navigator.canShare({ files: [archivo] })) {
-    await navigator.share({ files: [archivo], title: nombre, text: texto });
-    return 'compartido';
-  }
-  doc.save(nombre);
-  const tel = (c?.telefono || '').replace(/\D/g, '');
-  const num = tel.length === 10 ? '1' + tel : tel;
-  window.open(`https://wa.me/${num}?text=${encodeURIComponent(texto + ' Te envío el PDF adjunto.')}`, '_blank');
-  return 'descargado';
+  return compartirPdf(doc, nombre, texto, c?.telefono);
+}
+
+/*
+ * El celular solo abre el menú de compartir si se llama justo después del toque.
+ * Mientras se buscan los datos y se arma el PDF, ese "permiso del toque" puede vencerse
+ * (sobre todo con internet lento) y el navegador responde "Permission denied".
+ * En ese caso el PDF queda listo y se muestra un botón para compartirlo con un toque nuevo.
+ */
+let pendiente = null;
+const oyentes = new Set();
+const avisar = () => oyentes.forEach((fn) => fn(pendiente));
+export function alCambiarPendiente(fn) { oyentes.add(fn); return () => oyentes.delete(fn); }
+export function descartarPendiente() { pendiente = null; avisar(); }
+
+/** Se llama directo desde el toque del botón "Compartir ahora": no espera nada antes de compartir. */
+export async function compartirPendiente() {
+  const p = pendiente;
+  if (!p) return;
+  pendiente = null; avisar();
+  try { await navigator.share({ files: [p.archivo], title: p.archivo.name, text: p.texto }); }
+  catch (e) { if (e.name !== 'AbortError') throw e; }
 }
 
 /** Comparte un PDF con el menú del dispositivo; en computadora lo descarga y abre WhatsApp con el mensaje. */
-export async function compartirPdf(doc, nombre, texto, telefono) {
+export async function compartirPdf(doc, nombre, texto, telefono, nota = ' Te envío el PDF adjunto.') {
   const archivo = new File([doc.output('blob')], nombre, { type: 'application/pdf' });
   if (navigator.canShare && navigator.canShare({ files: [archivo] })) {
-    await navigator.share({ files: [archivo], title: nombre, text: texto });
-    return 'compartido';
+    try {
+      await navigator.share({ files: [archivo], title: nombre, text: texto });
+      return 'compartido';
+    } catch (e) {
+      if (e.name !== 'NotAllowedError') throw e;
+      pendiente = { archivo, texto }; avisar();
+      return 'pendiente';
+    }
   }
   doc.save(nombre);
   const tel = (telefono || '').replace(/\D/g, '');
   const num = tel.length === 10 ? '1' + tel : tel;
-  window.open(`https://wa.me/${num}?text=${encodeURIComponent(texto + ' Te envío el PDF adjunto.')}`, '_blank');
+  window.open(`https://wa.me/${num}?text=${encodeURIComponent(texto + nota)}`, '_blank');
   return 'descargado';
 }
