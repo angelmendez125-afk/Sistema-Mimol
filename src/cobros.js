@@ -1,5 +1,5 @@
 import { jsPDF } from 'jspdf';
-import { supabase, RD, q } from './supabase.js';
+import { supabase, RD, q, nombreFactura, refFactura } from './supabase.js';
 import { logo, compartirPdf } from './comprobante.js';
 
 /* Cuentas por cobrar: estado de cuenta (carta y 80 mm) y recibo de abono (80 mm). */
@@ -28,7 +28,7 @@ export function agruparPagos(abonos) {
 }
 
 const conceptoPago = (p) => (p.recibo ? `Abono · recibo #${p.recibo}` : p.inicial ? 'Abono inicial' : 'Abono');
-const aplicadoA = (p) => (p.facturas.length ? 'Fact. ' + p.facturas.map((f) => '#' + f.numero).join(', ') : '');
+const aplicadoA = (p) => (p.facturas.length ? 'Fact. ' + p.facturas.map((f) => refFactura(f.numero)).join(', ') : '');
 
 /** Datos del estado de cuenta. `desde` (AAAA-MM-DD, opcional) muestra el saldo anterior y los movimientos desde esa fecha. */
 export async function cargarEstadoCuenta(clienteId, desde = '') {
@@ -43,7 +43,7 @@ export async function cargarEstadoCuenta(clienteId, desde = '') {
   ]);
   const pagos = agruparPagos(abonos);
   const todos = [
-    ...ventas.map((v) => ({ fecha: v.fecha, orden: 0, concepto: `Factura #${v.numero} a crédito`, detalle: '', cargo: Number(v.total), abono: 0 })),
+    ...ventas.map((v) => ({ fecha: v.fecha, orden: 0, concepto: v.numero < 0 ? 'Saldo anterior (aplicación anterior)' : `Factura #${v.numero} a crédito`, detalle: '', cargo: Number(v.total), abono: 0 })),
     ...pagos.map((p) => ({ fecha: p.fecha, orden: 1, concepto: conceptoPago(p), detalle: [formaPago[p.tipo_pago], aplicadoA(p)].filter(Boolean).join(' · '), cargo: 0, abono: p.monto })),
   ].sort((a, b) => new Date(a.fecha) - new Date(b.fecha) || a.orden - b.orden);
 
@@ -84,7 +84,7 @@ export async function pdfEstadoCarta(d) {
   // Resumen en recuadros.
   y += 4;
   const cajas = [
-    ...(d.desde ? [['Saldo anterior', d.saldoAnterior]] : []),
+    ...(d.desde ? [['Balance al inicio', d.saldoAnterior]] : []),
     ['Compras a crédito', d.cargos], ['Abonos recibidos', d.abonos], ['Balance pendiente', d.saldo],
   ];
   const ancho = (185 - (cajas.length - 1) * 4) / cajas.length;
@@ -116,7 +116,7 @@ export async function pdfEstadoCarta(d) {
     encabezado(colsP); doc.setFontSize(9.5);
     d.pendientes.forEach((f) => {
       salto(colsP);
-      doc.text('#' + f.numero, 18, y); doc.text(fechaCorta(f.fecha), 45, y); doc.text(String(dias(f.fecha)), 85, y, { align: 'right' });
+      doc.text(refFactura(f.numero), 18, y); doc.text(fechaCorta(f.fecha), 45, y); doc.text(String(dias(f.fecha)), 85, y, { align: 'right' });
       doc.text(RD(f.total), 125, y, { align: 'right' }); doc.text(RD(f.abonado), 160, y, { align: 'right' });
       doc.setFont(undefined, 'bold'); doc.text(RD(f.pendiente), 197, y, { align: 'right' }); doc.setFont(undefined, 'normal');
       doc.setDrawColor(239, 233, 220); doc.line(15, y + 2.5, 200, y + 2.5); y += 7;
@@ -131,7 +131,7 @@ export async function pdfEstadoCarta(d) {
   const colsM = [['Fecha', 18], ['Concepto', 42], ['Cargo', 140, 'right'], ['Abono', 168, 'right'], ['Balance', 197, 'right']];
   encabezado(colsM); doc.setFontSize(9.5);
   if (d.desde) {
-    doc.setTextColor(...gris); doc.text(fechaCorta(d.desde + 'T00:00'), 18, y); doc.text('Saldo anterior', 42, y);
+    doc.setTextColor(...gris); doc.text(fechaCorta(d.desde + 'T00:00'), 18, y); doc.text('Balance al inicio', 42, y);
     doc.text(RD(d.saldoAnterior), 197, y, { align: 'right' }); doc.setTextColor(...tinta); y += 7;
   }
   d.movimientos.forEach((m) => {
@@ -178,11 +178,11 @@ export async function pdfEstadoTicket(d) {
 
   doc.setFont(undefined, 'bold'); doc.text('FACTURAS PENDIENTES', x, y); y += 4.5; doc.setFont(undefined, 'normal');
   if (!d.pendientes.length) { doc.text('Ninguna', x, y); y += 4.5; }
-  d.pendientes.forEach((f) => fila(`#${f.numero}  ${fechaCorta(f.fecha)}  (${dias(f.fecha)} d)`, RD(f.pendiente)));
+  d.pendientes.forEach((f) => fila(`${refFactura(f.numero)}  ${fechaCorta(f.fecha)}  (${dias(f.fecha)} d)`, RD(f.pendiente)));
   doc.line(x, y - 1.5, x + w, y - 1.5); y += 3;
 
   doc.setFont(undefined, 'bold'); doc.text('MOVIMIENTOS', x, y); y += 4.5; doc.setFont(undefined, 'normal');
-  if (d.desde) { fila(`${fechaCorta(d.desde + 'T00:00')} Saldo anterior`, RD(d.saldoAnterior)); }
+  if (d.desde) { fila(`${fechaCorta(d.desde + 'T00:00')} Balance al inicio`, RD(d.saldoAnterior)); }
   d.movimientos.forEach((m) => {
     doc.text(`${fechaCorta(m.fecha)} ${m.concepto}`.slice(0, 48), x, y); y += 4;
     doc.setTextColor(90);
@@ -247,7 +247,7 @@ export async function pdfRecibo(r) {
   const fila = (t, v, b) => { doc.setFont(undefined, b ? 'bold' : 'normal'); doc.text(t, x, y); doc.text(v, x + w, y, { align: 'right' }); y += 4.5; };
   doc.setFont(undefined, 'bold'); doc.text('APLICADO A', x, y); y += 4.5;
   r.filas.forEach((f) => {
-    fila(`Factura #${f.ventas?.numero ?? '—'}`, RD(f.monto));
+    fila(f.ventas ? nombreFactura(f.ventas.numero) : 'Factura —', RD(f.monto));
     doc.setTextColor(90); doc.text(`Pendiente hoy: ${RD(r.quedan[f.ventas?.numero] ?? 0)}`, x + 2, y - 0.5); doc.setTextColor(0); y += 4.5;
   });
   doc.line(x, y - 2, x + w, y - 2); y += 3;

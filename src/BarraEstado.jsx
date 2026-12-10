@@ -17,7 +17,7 @@ export default function BarraEstado({ perfil, admin }) {
     let vivo = true;
     const cargar = () => supabase.from('ventas')
       .select('numero, total, fecha, tipo_pago, estado, clientes(nombre)')
-      .order('numero', { ascending: false }).limit(1).maybeSingle()
+      .eq('saldo_anterior', false).order('numero', { ascending: false }).limit(1).maybeSingle()
       .then(({ data, error }) => { if (vivo && !error) setUltima(data); });
     // Turno de caja abierto (null = caja cerrada).
     const cargarTurno = () => supabase.from('turnos_caja').select('numero, abierto_en').is('cerrado_en', null).maybeSingle()
