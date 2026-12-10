@@ -482,3 +482,12 @@ a.boton.sec:hover { background: var(--verde-claro); }
 .clave-oculta { -webkit-text-security: disc; text-security: disc; }
 .icono-solo { display: inline-grid; place-items: center; padding: 8px; }
 button.enlace { background: none; border: 0; color: var(--verde); text-decoration: underline; padding: 4px; font-weight: 500; justify-self: center; }
+
+/* Clientes: botones del encabezado (se acomodan debajo del título en el celular). */
+.fila > .cli-acciones { margin-bottom: 4px; display: flex; gap: 6px; flex: 0 1 auto; min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
+.cli-acciones > button { flex: 0 0 auto; white-space: nowrap; }
+@media (max-width: 560px) {
+  .fila > .cli-acciones { flex: 1 1 100%; justify-content: stretch; }
+  .cli-acciones > button { flex: 1 1 0; }
+  .solo-ancho { display: none; }
+}
