@@ -10,7 +10,7 @@ const fechaLarga = (iso) => new Date(iso + 'T12:00:00').toLocaleDateString('es-D
 const margen = (g, v) => (+v ? Math.round((+g / +v) * 100) + '%' : '—');
 
 /** Reporte de ganancias por socia (tamaño carta, horizontal) con el detalle por categoría. */
-export async function pdfReporteSocias({ r, desde, hasta, categoria }) {
+export async function pdfReporteSocias({ r, cob, desde, hasta, categoria }) {
   const doc = new jsPDF({ unit: 'mm', format: 'letter', orientation: 'landscape' });
   const W = 279.4, x0 = 15, x1 = W - 15;
   const verde = [31, 81, 48], tinta = [35, 48, 31], gris = [107, 111, 102];
@@ -65,6 +65,23 @@ export async function pdfReporteSocias({ r, desde, hasta, categoria }) {
     + 'en este periodo: los abonos se aplican a su factura, o a las facturas más viejas del cliente si no indican factura. '
     + `Por cobrar de todos los clientes (cualquier fecha): ${RD(r.por_cobrar)}.`, x1 - x0), x0, y - 3);
   y += 8;
+
+  if (cob && +cob.total > 0) {
+    if (y > 140) { doc.addPage(); y = 15; }
+    const formas = { efectivo: 'Efectivo', tarjeta: 'Tarjeta', transferencia: 'Transferencia' };
+    const filas = [
+      ...cob.por_socia.map((s) => ['Socia', s.socia, RD(s.monto)]),
+      ...cob.por_linea.map((l) => ['Línea', l.categoria + (l.linea ? ' · ' + l.linea : ''), RD(l.monto)]),
+    ];
+    if (+cob.saldo_anterior > 0) filas.push(['Aparte', 'Saldo anterior (sin detalle)', RD(cob.saldo_anterior)]);
+    if (+cob.sin_factura > 0) filas.push(['Aparte', 'Sin factura', RD(cob.sin_factura)]);
+    tabla('Cobrado en el periodo (abonos)', [['Reparto', 40], ['Socia o línea', 150], ['Cobrado', 59.4, 1]], filas,
+      ['Total cobrado', cob.por_forma.map((f) => `${formas[f.forma] || f.forma} ${RD(f.monto)}`).join(' · '), RD(cob.total)]);
+    doc.setFontSize(8); doc.setTextColor(...gris);
+    doc.text(doc.splitTextToSize('Abonos con fecha de cobro en este periodo. Cada abono se reparte según lo que tenía su factura; '
+      + 'el reparto por socia y el reparto por línea son dos formas de ver el mismo dinero (no se suman entre sí).', x1 - x0), x0, y - 3);
+    y += 8;
+  }
 
   const cats = r.por_categoria;
   const tc = cats.reduce((t, c) => ({ u: t.u + +c.unidades, v: t.v + +c.ventas, c: t.c + +c.costo, g: t.g + +c.ganancia }), { u: 0, v: 0, c: 0, g: 0 });

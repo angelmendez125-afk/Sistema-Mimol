@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { supabase, RD, q } from '../supabase.js';
-import { BarChart3, FileDown } from 'lucide-react';
+import { BarChart3, FileDown, HandCoins } from 'lucide-react';
+import { formaPago } from '../cobros.js';
 import { descargarReporteSocias } from '../reportePdf.js';
 
 const iso = (d) => d.toLocaleDateString('en-CA');
@@ -15,6 +16,7 @@ export default function Reportes() {
   const [desde, setDesde] = useState(iso(rangos.mes()[0]));
   const [hasta, setHasta] = useState(iso(new Date()));
   const [r, setR] = useState(null);
+  const [cob, setCob] = useState(null);
   const [error, setError] = useState('');
   const [categoria, setCategoria] = useState('');
   const [categorias, setCategorias] = useState([]);
@@ -22,7 +24,9 @@ export default function Reportes() {
   useEffect(() => { q(supabase.from('categorias').select('id, nombre').order('nombre')).then(setCategorias).catch(() => {}); }, []);
   useEffect(() => {
     setError('');
-    q(supabase.rpc('reporte_periodo', { p_desde: desde, p_hasta: hasta, p_categoria: categoria || null })).then(setR).catch((e) => setError(e.message));
+    const args = { p_desde: desde, p_hasta: hasta, p_categoria: categoria || null };
+    q(supabase.rpc('reporte_periodo', args)).then(setR).catch((e) => setError(e.message));
+    q(supabase.rpc('reporte_cobrado', args)).then(setCob).catch(() => setCob(null));
   }, [desde, hasta, categoria]);
   const nombreCat = categorias.find((c) => c.id === categoria)?.nombre;
 
@@ -33,7 +37,7 @@ export default function Reportes() {
   const [generando, setGenerando] = useState(false);
   const exportar = async () => {
     setGenerando(true);
-    try { await descargarReporteSocias({ r, desde, hasta, categoria: nombreCat }); } catch (e) { setError(e.message); }
+    try { await descargarReporteSocias({ r, cob, desde, hasta, categoria: nombreCat }); } catch (e) { setError(e.message); }
     setGenerando(false);
   };
   const margen = (g, v) => (+v ? Math.round((+g / +v) * 100) + '%' : '—');
@@ -84,6 +88,8 @@ export default function Reportes() {
             «Pendiente de cobro» es lo que falta por cobrar hoy de lo vendido a crédito en este periodo; los abonos sin factura se aplican primero a las facturas más viejas del cliente.</small>
         </div>
 
+        {cob && <Cobrado cob={cob} nombreCat={nombreCat} />}
+
         <div className="tarjeta tabla">
           <h2>Ganancia por categoría</h2>
           <table>
@@ -101,6 +107,40 @@ export default function Reportes() {
             <tr key={t.nombre}><td>{t.nombre}</td><td className="num">{+t.unidades} uds.</td><td className="num">{RD(t.ventas)}</td></tr>))}</tbody></table>
         </div>
       </>}
+    </div>
+  );
+}
+
+/** Abonos cobrados en el periodo, repartidos por socia y por línea según lo que tenía cada factura. */
+function Cobrado({ cob, nombreCat }) {
+  const aparte = +cob.saldo_anterior + +cob.sin_factura;
+  return (
+    <div className="tarjeta tabla">
+      <h2><HandCoins size={20} aria-hidden="true" style={{ verticalAlign: '-3px', marginRight: 6 }} />Cobrado en el periodo{nombreCat ? ` · ${nombreCat}` : ''}</h2>
+      <p style={{ margin: '4px 0 10px' }}><b style={{ fontSize: '1.3em' }}>{RD(cob.total)}</b>
+        {cob.por_forma.length > 0 && <small> · {cob.por_forma.map((f) => `${formaPago[f.forma] || f.forma} ${RD(f.monto)}`).join(' · ')}</small>}</p>
+      {+cob.total === 0 ? <p>No se cobraron abonos en este periodo.</p> : <>
+        <div className="rejilla" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', marginBottom: 8 }}>
+          <table>
+            <thead><tr><th>Socia</th><th className="num">Cobrado</th></tr></thead>
+            <tbody>
+              {cob.por_socia.map((s) => <tr key={s.socia}><td><b>{s.socia}</b></td><td className="num">{RD(s.monto)}</td></tr>)}
+              {+cob.saldo_anterior > 0 && <tr><td>Saldo anterior (sin detalle)</td><td className="num">{RD(cob.saldo_anterior)}</td></tr>}
+              {+cob.sin_factura > 0 && <tr><td>Sin factura</td><td className="num">{RD(cob.sin_factura)}</td></tr>}
+            </tbody>
+          </table>
+          <table>
+            <thead><tr><th>Categoría</th><th>Línea</th><th className="num">Cobrado</th></tr></thead>
+            <tbody>
+              {cob.por_linea.map((l, i) => <tr key={i}><td>{l.categoria}</td><td>{l.linea || '—'}</td><td className="num">{RD(l.monto)}</td></tr>)}
+              {aparte > 0 && <tr><td colSpan={2}>Saldo anterior y sin factura</td><td className="num">{RD(aparte)}</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </>}
+      <small>Abonos recibidos en estas fechas (los entregados al facturar a crédito y los de Por cobrar), con la fecha del cobro, no de la factura.
+        Cada abono se reparte según lo que tenía su factura: si era 60% criollos y 40% extranjeros, el abono se divide igual; moda se divide 50/50.
+        Las deudas traídas de la app anterior no tienen productos y salen aparte. No se suma a «Ventas» para no contar dos veces la misma venta.</small>
     </div>
   );
 }
