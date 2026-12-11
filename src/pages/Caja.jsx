@@ -131,6 +131,16 @@ export default function Caja() {
   // Vender más de lo que hay: según Ajustes se confirma, solo lo confirma una administradora o se bloquea.
   const sinExistBloqueada = sinStock.length > 0 && (modoSinExist === 'bloquear' || (modoSinExist === 'solo_admin' && !admin));
   const enVenta = Object.fromEntries(carrito.map((x) => [x.id, Number(x.cantidad)]));
+  // Un crédito, una categoría: si el carrito mezcla categorías, se crea una factura a crédito por cada una.
+  const gruposCredito = useMemo(() => {
+    const m = new Map();
+    for (const x of carrito) {
+      const id = productos.find((p) => p.id === x.id)?.categoria_id || '';
+      m.set(id, (m.get(id) || 0) + x.cantidad * x.precio - descLinea(x));
+    }
+    return [...m].map(([id, base]) => ({ id, nombre: categorias.find((c) => c.id === id)?.nombre || 'Otra', base }))
+      .sort((a, b) => a.nombre.localeCompare(b.nombre));
+  }, [carrito, productos, categorias, pctCliente]);
   const excedeCredito = pago === 'credito' && clienteSel && Number(clienteSel.limite_credito) > 0 &&
     Number(clienteSel.saldo) + total - Number(abono.monto || 0) > Number(clienteSel.limite_credito);
 
@@ -203,19 +213,19 @@ export default function Caja() {
     const devuelta = pago === 'efectivo' && recibido !== '' ? Number(recibido) - total : null;
     setGuardando(true);
     try {
-      const venta = await q(supabase.rpc('registrar_venta', {
+      const comun = {
         p_items: carrito.map((x) => ({ producto_id: x.id, cantidad: x.cantidad, precio: x.precio, descuento: descLinea(x) })),
-        p_tipo_pago: pago, p_cliente: cliente || null, p_descuento: descuento, p_tipo_precio: tipoPrecio,
+        p_cliente: cliente || null, p_descuento: descuento, p_tipo_precio: tipoPrecio,
         p_confirmar_sin_existencia: sinStock.length > 0 && confirmaSinExist,
-      }));
-      // Abono inicial en una venta a crédito: queda ligado a esta factura.
-      if (pago === 'credito' && Number(abono.monto) > 0) {
-        await q(supabase.from('abonos').insert({ cliente_id: cliente, venta_id: venta.id, monto: Math.min(Number(abono.monto), Number(venta.total)), tipo_pago: abono.tipo_pago, notas: 'Abono inicial' }));
-      }
+      };
+      // A crédito: una factura por categoría, con el abono inicial repartido entre ellas (todo en la base de datos).
+      const ventas = pago === 'credito'
+        ? await q(supabase.rpc('registrar_venta_credito', { ...comun, p_abono: Number(abono.monto) || 0, p_abono_tipo: abono.tipo_pago }))
+        : [await q(supabase.rpc('registrar_venta', { ...comun, p_tipo_pago: pago }))];
       if (pendiente) {
-        await q(supabase.from('ventas_pendientes').update({ estado: 'facturada', venta_id: venta.id, actualizada: new Date().toISOString() }).eq('id', pendiente.id));
+        await q(supabase.from('ventas_pendientes').update({ estado: 'facturada', venta_id: ventas[0].id, actualizada: new Date().toISOString() }).eq('id', pendiente.id));
       }
-      setUltima({ ...venta, devuelta }); setAviso(null);
+      setUltima({ ventas, devuelta }); setAviso(null);
       dlgCobro.current.close();
       limpiar();
       cargar(); cargarPendientes();
@@ -242,7 +252,7 @@ export default function Caja() {
     F9: () => carrito.length && !guardando && guardarPendiente('espera'),
     F10: abrirCobro,
     Escape: () => carrito.length && setConfirmarCerrar((v) => !v),
-    imprimir: () => ultima && accion(() => imprimir(ultima.id, 'ticket')),
+    imprimir: () => ultima && accion(() => imprimir(ultima.ventas[0].id, 'ticket')),
     confirmar: () => confirmarCerrar && limpiar(),
   };
   useEffect(() => {
@@ -319,13 +329,16 @@ export default function Caja() {
         </label>
         {ultima && (
           <div className="tarjeta" style={{ background: '#e5f4e4' }}>
-            <b className="ok">Venta #{ultima.numero} registrada · {RD(ultima.total)}</b>
+            {ultima.ventas.length > 1 && <b className="ok">Se crearon {ultima.ventas.length} facturas a crédito, una por categoría</b>}
+            {ultima.ventas.map((v, i) => <div key={v.id} style={{ marginTop: i || ultima.ventas.length > 1 ? 8 : 0 }}>
+              <b className="ok">Venta #{v.numero} registrada · {RD(v.total)}</b>
+              <div className="fila" style={{ marginTop: 6 }}>
+                <button className="mini" onClick={() => accion(() => imprimir(v.id, 'ticket'))}>Imprimir ticket{i === 0 && <kbd className="tecla">Ctrl+P</kbd>}</button>
+                <button className="mini sec" onClick={() => accion(() => descargar(v.id, 'factura'))}>Factura PDF</button>
+                <button className="mini sec" onClick={() => accion(() => compartir(v.id, 'ticket'))}>Compartir</button>
+              </div>
+            </div>)}
             {ultima.devuelta > 0 && <div style={{ marginTop: 4 }}>Devuelta: <b>{RD(ultima.devuelta)}</b></div>}
-            <div className="fila" style={{ marginTop: 8 }}>
-              <button className="mini" onClick={() => accion(() => imprimir(ultima.id, 'ticket'))}>Imprimir ticket<kbd className="tecla">Ctrl+P</kbd></button>
-              <button className="mini sec" onClick={() => accion(() => descargar(ultima.id, 'factura'))}>Factura PDF</button>
-              <button className="mini sec" onClick={() => accion(() => compartir(ultima.id, 'ticket'))}>Compartir</button>
-            </div>
           </div>
         )}
         {aviso && (
@@ -440,6 +453,11 @@ export default function Caja() {
               <option value="efectivo">Efectivo</option><option value="tarjeta">Tarjeta</option><option value="transferencia">Transferencia</option>
             </select></label>
             <div className="cobro-resultado">Queda pendiente: <b>{RD(Math.max(total - Number(abono.monto || 0), 0))}</b></div>
+            {gruposCredito.length > 1 && <div className="cobro-sin-exist" style={{ background: '#eef3fb', color: '#1f3f6b' }}>
+              <b>Se crearán {gruposCredito.length} facturas a crédito, una por categoría</b>
+              <ul>{gruposCredito.map((g) => <li key={g.id}>{g.nombre}: {RD(subtotal > 0 ? g.base - descuento * g.base / subtotal : g.base)}</li>)}</ul>
+              {Number(abono.monto) > 0 && <small>El abono inicial se reparte entre ellas según el monto de cada una.</small>}
+            </div>}
             {excedeCredito && <span className="etiqueta alerta">Supera el límite de crédito de {RD(clienteSel.limite_credito)}</span>}
           </>}
           {!!sinStock.length && <div className="cobro-sin-exist">
