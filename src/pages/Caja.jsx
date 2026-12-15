@@ -3,7 +3,8 @@ import Busqueda from '../Busqueda.jsx';
 import { supabase, RD, q } from '../supabase.js';
 import { imprimir, compartir, descargar, compartirCotizacion, descargarCotizacion } from '../comprobante.js';
 import { useSesion } from '../App.jsx';
-import { ShoppingCart, Search } from 'lucide-react';
+import { ShoppingCart, Search, PencilLine } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
 
 const numPend = (x) => (x.tipo === 'cotizacion' ? 'C-' : 'E-') + String(x.numero).padStart(5, '0');
 const leer = (k) => { try { return JSON.parse(localStorage.getItem(k)) || null; } catch { return null; } };
@@ -34,6 +35,15 @@ export default function Caja() {
   const [recibido, setRecibido] = useState(borrador.recibido || '');
   const [abono, setAbono] = useState(borrador.abono || { monto: '', tipo_pago: 'efectivo' });
   const [pendiente, setPendiente] = useState(borrador.pendiente || null); // cotización o venta en espera retomada
+  // Factura ya generada que se está editando: { id, numero, fecha, total, pago, abonado, orig: {producto: cantidad} }
+  const [editando, setEditando] = useState(borrador.editando || null);
+  const [motivo, setMotivo] = useState('');
+  const [turnoCerrado, setTurnoCerrado] = useState(null);
+  const ubicacion = useLocation(), ir = useNavigate();
+  // Lo que ya estaba en la factura que se edita cuenta como disponible.
+  const editandoRef = useRef(editando);
+  editandoRef.current = editando;
+  const disponible = (p) => Number(p.existencia) + Number(editandoRef.current?.orig?.[p.id] || 0);
   const [pendientes, setPendientes] = useState([]);
   const [aviso, setAviso] = useState(null); // cotización o espera recién guardada
   const [confirmarCerrar, setConfirmarCerrar] = useState(false);
@@ -41,10 +51,10 @@ export default function Caja() {
   const dlgPend = useRef();
   useEffect(() => {
     try {
-      if (carrito.length || pendiente) localStorage.setItem(claveBorrador, JSON.stringify({ carrito, cliente, pago, tipoPrecio, descPct, recibido, abono, pendiente }));
+      if (carrito.length || pendiente || editando) localStorage.setItem(claveBorrador, JSON.stringify({ carrito, cliente, pago, tipoPrecio, descPct, recibido, abono, pendiente, editando }));
       else localStorage.removeItem(claveBorrador);
     } catch { /* sin almacenamiento local: la venta solo vive en esta pantalla */ }
-  }, [carrito, cliente, pago, tipoPrecio, descPct, recibido, abono, pendiente, claveBorrador]);
+  }, [carrito, cliente, pago, tipoPrecio, descPct, recibido, abono, pendiente, editando, claveBorrador]);
   const [error, setError] = useState('');
   const [guardando, setGuardando] = useState(false);
   const [ultima, setUltima] = useState(null);
@@ -66,7 +76,7 @@ export default function Caja() {
     setProductos(p); setCategorias(c); setClientes(cl);
     if (cfg?.venta_sin_existencia) setModoSinExist(cfg.venta_sin_existencia);
     // Existencia al día para los productos de la venta guardada.
-    setCarrito((v) => v.map((x) => { const y = p.find((z) => z.id === x.id); return y ? { ...x, existencia: Number(y.existencia) } : x; }));
+    setCarrito((v) => v.map((x) => { const y = p.find((z) => z.id === x.id); return y ? { ...x, existencia: disponible(y) } : x; }));
   }
   async function cargarPendientes() {
     setPendientes(await q(supabase.from('ventas_pendientes')
@@ -89,7 +99,7 @@ export default function Caja() {
     setCarrito((c) => {
       const i = c.findIndex((x) => x.id === p.id);
       if (i >= 0) return c.map((x, j) => (j === i ? { ...x, cantidad: x.cantidad + 1 } : x));
-      return [...c, { id: p.id, nombre: p.nombre, precio: precioDe(p), cantidad: 1, existencia: Number(p.existencia) }];
+      return [...c, { id: p.id, nombre: p.nombre, precio: precioDe(p), cantidad: 1, existencia: disponible(p) }];
     });
   }
 
@@ -147,7 +157,37 @@ export default function Caja() {
   function limpiar() {
     setCarrito([]); setDescPct(''); setRecibido(''); setAbono({ monto: '', tipo_pago: 'efectivo' }); setPago('efectivo');
     setCliente(''); setTipoPrecio('consumidor'); setPendiente(null); setConfirmarCerrar(false); setError('');
+    setEditando(null); setMotivo('');
   }
+
+  // Editar una factura ya generada (se llega desde Ventas → Editar). Solo administradoras.
+  async function cargarParaEditar(idVenta) {
+    if (!admin) return setError('Solo una administradora puede editar facturas.');
+    if (editando?.id === idVenta) return;
+    if (carrito.length || pendiente || editando) return setError('Primero cobra, guarda o cierra la venta que tienes en pantalla; luego vuelve a Ventas → Editar.');
+    const [v, ab] = await Promise.all([
+      q(supabase.from('ventas').select('id, numero, fecha, total, tipo_pago, tipo_precio, cliente_id, descuento, estado, venta_detalle(producto_id, cantidad, precio, descuento, productos(nombre, existencia))').eq('id', idVenta).single()),
+      q(supabase.from('abonos').select('monto').eq('venta_id', idVenta)),
+    ]);
+    if (v.estado !== 'completada') return setError(`La factura #${v.numero} está anulada y no se puede editar.`);
+    const orig = {};
+    for (const d of v.venta_detalle) orig[d.producto_id] = (orig[d.producto_id] || 0) + Number(d.cantidad);
+    const ed = { id: v.id, numero: v.numero, fecha: v.fecha, total: Number(v.total), pago: v.tipo_pago, orig,
+      abonado: ab.reduce((s, a) => s + Number(a.monto), 0) };
+    setCarrito(v.venta_detalle.map((d) => ({ id: d.producto_id, nombre: d.productos.nombre, precio: Number(d.precio), cantidad: Number(d.cantidad),
+      existencia: Number(d.productos.existencia) + orig[d.producto_id] })));
+    const sub = v.venta_detalle.reduce((t, d) => t + Number(d.cantidad) * Number(d.precio) - Number(d.descuento || 0), 0);
+    setCliente(v.cliente_id || ''); setTipoPrecio(v.tipo_precio || 'consumidor'); setPago(v.tipo_pago);
+    setDescPct(Number(v.descuento) > 0 && sub > 0 ? String(Math.round(Number(v.descuento) / sub * 10000) / 100) : '');
+    setRecibido(''); setAbono({ monto: '', tipo_pago: 'efectivo' }); setMotivo('');
+    setEditando(ed); setUltima(null); setAviso(null); setError('');
+  }
+  useEffect(() => {
+    const id = ubicacion.state?.editar;
+    if (!id) return;
+    ir('/', { replace: true, state: null });
+    cargarParaEditar(id).catch((e) => setError(e.message));
+  }, [ubicacion.state]);
 
   // Guarda la venta en pantalla como cotización o en espera (no toca inventario).
   async function guardarPendiente(tipo) {
@@ -196,7 +236,15 @@ export default function Caja() {
     if (!carrito.length || guardando) return;
     if (pago === 'credito' && !cliente) return setError('Para vender a crédito elige un cliente (F3).');
     if (precioNoPermitido) return setError('El precio de vendedor solo se permite con un cliente registrado como vendedor. Elige el cliente (F3) o cambia a Consumidor.');
+    if (editando && pago === 'credito' && gruposCredito.length > 1) return setError('Un crédito solo puede tener productos de una categoría. Quita los de otra categoría o cambia la forma de pago.');
     dlgCobro.current.showModal();
+    if (editando) {
+      setTurnoCerrado(null);
+      q(supabase.from('turnos_caja').select('numero').lte('abierto_en', editando.fecha).gt('cerrado_en', editando.fecha).limit(1))
+        .then((t) => setTurnoCerrado(t[0] || null)).catch(() => {});
+      setTimeout(() => enfocar('cobro-motivo'), 0);
+      return;
+    }
     setTimeout(() => enfocar(pago === 'credito' ? 'cobro-abono' : 'cobro-recibido'), 0);
   }
 
@@ -210,6 +258,7 @@ export default function Caja() {
       ? 'Hay productos sin existencia suficiente. Ajusta el inventario o registra la compra antes de facturar.'
       : 'Hay productos sin existencia suficiente. Guarda la venta en espera (F9) para que una administradora la facture.');
     if (sinStock.length && !confirmaSinExist) return setErrorCobro('Marca la casilla para confirmar que vendes productos sin existencia.');
+    if (editando) return guardarEdicion();
     const devuelta = pago === 'efectivo' && recibido !== '' ? Number(recibido) - total : null;
     setGuardando(true);
     try {
@@ -234,6 +283,26 @@ export default function Caja() {
     setGuardando(false);
   }
 
+  async function guardarEdicion() {
+    if (!motivo.trim()) { setErrorCobro('Escribe el motivo del cambio.'); return enfocar('cobro-motivo'); }
+    if (editando.abonado > 0 && total < editando.abonado) return setErrorCobro(`El nuevo total no puede quedar por debajo de lo ya abonado (${RD(editando.abonado)}).`);
+    setGuardando(true);
+    try {
+      const v = await q(supabase.rpc('editar_venta', {
+        p_venta: editando.id,
+        p_items: carrito.map((x) => ({ producto_id: x.id, cantidad: x.cantidad, precio: x.precio, descuento: descLinea(x) })),
+        p_tipo_pago: pago, p_cliente: cliente || null, p_descuento: descuento, p_tipo_precio: tipoPrecio,
+        p_motivo: motivo.trim(), p_confirmar_sin_existencia: sinStock.length > 0 && confirmaSinExist,
+      }));
+      setUltima({ ventas: [v], editada: { antes: editando.total } }); setAviso(null);
+      dlgCobro.current.close();
+      limpiar();
+      cargar();
+      window.dispatchEvent(new Event('mimol:venta'));
+    } catch (e) { setErrorCobro(e.message); }
+    setGuardando(false);
+  }
+
   const accion = (fn) => fn().catch((e) => e.name !== 'AbortError' && setError(e.message));
 
   // Atajos de teclado (computadora). Se guardan en una referencia para usar siempre el estado actual.
@@ -248,10 +317,10 @@ export default function Caja() {
     F4: () => carrito.length && enfocar('caja-pago'),
     F6: () => carrito.length && enfocar('caja-descuento'),
     F7: abrirPendientes,
-    F8: () => carrito.length && !guardando && guardarPendiente('cotizacion'),
-    F9: () => carrito.length && !guardando && guardarPendiente('espera'),
+    F8: () => carrito.length && !guardando && !editando && guardarPendiente('cotizacion'),
+    F9: () => carrito.length && !guardando && !editando && guardarPendiente('espera'),
     F10: abrirCobro,
-    Escape: () => carrito.length && setConfirmarCerrar((v) => !v),
+    Escape: () => (carrito.length || editando) && setConfirmarCerrar((v) => !v),
     imprimir: () => ultima && accion(() => imprimir(ultima.ventas[0].id, 'ticket')),
     confirmar: () => confirmarCerrar && limpiar(),
   };
@@ -331,7 +400,8 @@ export default function Caja() {
           <div className="tarjeta" style={{ background: '#e5f4e4' }}>
             {ultima.ventas.length > 1 && <b className="ok">Se crearon {ultima.ventas.length} facturas a crédito, una por categoría</b>}
             {ultima.ventas.map((v, i) => <div key={v.id} style={{ marginTop: i || ultima.ventas.length > 1 ? 8 : 0 }}>
-              <b className="ok">Venta #{v.numero} registrada · {RD(v.total)}</b>
+              <b className="ok">{ultima.editada ? `Factura #${v.numero} actualizada · ${RD(v.total)}` : `Venta #${v.numero} registrada · ${RD(v.total)}`}</b>
+              {ultima.editada && <div><small>Antes: {RD(ultima.editada.antes)} · inventario, saldo y reportes ajustados.</small></div>}
               <div className="fila" style={{ marginTop: 6 }}>
                 <button className="mini" onClick={() => accion(() => imprimir(v.id, 'ticket'))}>Imprimir ticket{i === 0 && <kbd className="tecla">Ctrl+P</kbd>}</button>
                 <button className="mini sec" onClick={() => accion(() => descargar(v.id, 'factura'))}>Factura PDF</button>
@@ -352,12 +422,21 @@ export default function Caja() {
               : <p style={{ margin: '6px 0 0' }}>La encuentras en <b>Pendientes</b> para retomarla y cobrarla.</p>}
           </div>
         )}
+        {editando && (
+          <div className="editando-factura">
+            <PencilLine size={18} aria-hidden="true" />
+            <span>Editando la <b>factura #{editando.numero}</b> del {new Date(editando.fecha).toLocaleString('es-DO', { dateStyle: 'short', timeStyle: 'short' })} ({RD(editando.total)}).
+              Quita o agrega productos, cambia cantidades, cliente o pago, y toca <b>Guardar cambios</b>.
+              {editando.abonado > 0 && <> Tiene abonos por {RD(editando.abonado)}: sigue a crédito con el mismo cliente.</>}</span>
+          </div>
+        )}
         {pendiente && (
           <div className="etiqueta aviso" style={{ borderRadius: 8, padding: '6px 10px' }}>
             Retomaste {pendiente.tipo === 'cotizacion' ? 'la cotización' : 'la venta en espera'} {numPend(pendiente)}. Al cobrar quedará facturada.
           </div>
         )}
         {!carrito.length && !ultima && !aviso && <p style={{ color: 'var(--gris)' }}>Toca un producto para agregarlo.</p>}
+        {!carrito.length && editando && <div className="fila"><span className="error" style={{ flex: 1 }}>La factura quedó sin productos. Agrega alguno o, si se devolvió todo, anúlala en Ventas.</span><button className="mini sec" onClick={limpiar}>Cancelar edición</button></div>}
         {!!carrito.length && <div className="venta-lista" ref={listaVenta}>
           {carrito.map((x) => (
             <div key={x.id} className="venta-item">
@@ -399,16 +478,19 @@ export default function Caja() {
             {error && <div className="error">{error}</div>}
             {confirmarCerrar
               ? <div className="fila venta-acciones" style={{ alignItems: 'center' }}>
-                  <span>¿Cerrar esta venta sin guardarla?{pendiente ? ` ${numPend(pendiente)} seguirá en Pendientes.` : ''}</span>
+                  <span>{editando ? `¿Salir sin guardar? La factura #${editando.numero} queda como estaba.` : <>¿Cerrar esta venta sin guardarla?{pendiente ? ` ${numPend(pendiente)} seguirá en Pendientes.` : ''}</>}</span>
                   <button className="mini peligro" onClick={limpiar}>Sí, cerrar<kbd className="tecla">Enter</kbd></button>
                   <button className="mini sec" onClick={() => setConfirmarCerrar(false)}>No<kbd className="tecla">Esc</kbd></button>
+                </div>
+              : editando ? <div className="venta-acciones">
+                  <button className="sec" disabled={guardando} onClick={() => setConfirmarCerrar(true)} title="Deja la factura como estaba">Cancelar edición<kbd className="tecla">Esc</kbd></button>
                 </div>
               : <div className="venta-acciones">
                   <button className="sec" disabled={guardando} onClick={() => guardarPendiente('cotizacion')} title="Guarda la venta como cotización para compartirla o facturarla después">Cotizar<kbd className="tecla">F8</kbd></button>
                   <button className="sec" disabled={guardando} onClick={() => guardarPendiente('espera')} title="Guarda la venta para atender a otro cliente y retomarla después">Guardar<kbd className="tecla">F9</kbd></button>
                   <button className="sec" disabled={guardando} onClick={() => setConfirmarCerrar(true)} title="Cierra la venta sin guardarla">Cerrar<kbd className="tecla">Esc</kbd></button>
                 </div>}
-            <button onClick={abrirCobro} disabled={guardando}>{guardando ? 'Guardando…' : <>Cobrar<kbd className="tecla">F10</kbd></>}</button>
+            <button onClick={abrirCobro} disabled={guardando}>{guardando ? 'Guardando…' : <>{editando ? 'Guardar cambios' : 'Cobrar'}<kbd className="tecla">F10</kbd></>}</button>
           </div>
         )}
         {error && !carrito.length && <div className="error">{error}</div>}
@@ -430,23 +512,27 @@ export default function Caja() {
 
       <dialog ref={dlgCobro} className="cobro" onClose={() => setErrorCobro('')}>
         <form method="dialog" style={{ display: 'grid', gap: 12 }} onSubmit={(e) => { e.preventDefault(); if (!guardando) cobrar(); }}>
-          <h2 style={{ margin: 0 }}>Cobrar</h2>
+          <h2 style={{ margin: 0 }}>{editando ? `Guardar cambios · Factura #${editando.numero}` : 'Cobrar'}</h2>
           <div className="cobro-cliente"><span>Cliente</span><b>{clienteSel ? clienteSel.nombre : 'Consumidor final'}</b></div>
-          <div className="cobro-total"><span>Total a pagar</span><b>{RD(total)}</b></div>
+          {editando && <div className="cobro-cliente"><span>Total antes</span><b>{RD(editando.total)}</b></div>}
+          <div className="cobro-total"><span>{editando ? 'Total nuevo' : 'Total a pagar'}</span><b>{RD(total)}</b></div>
           <label>Forma de pago
             <select value={pago} onChange={(e) => { setPago(e.target.value); setErrorCobro(''); }}>
               <option value="efectivo">Efectivo</option><option value="tarjeta">Tarjeta</option>
               <option value="transferencia">Transferencia</option><option value="credito" disabled={!cliente}>Crédito{!cliente ? ' (elige un cliente)' : ''}</option>
             </select>
           </label>
-          {pago === 'efectivo' && <>
+          {editando && <EdicionResumen editando={editando} total={total} pago={pago} turnoCerrado={turnoCerrado} />}
+          {editando && <label>Motivo del cambio<input id="cobro-motivo" value={motivo} placeholder="Ej.: el cliente devolvió un producto"
+            onChange={(e) => { setMotivo(e.target.value); setErrorCobro(''); }} /></label>}
+          {!editando && pago === 'efectivo' && <>
             <label>Recibido<input id="cobro-recibido" className="cobro-monto" type="number" min="0" step="0.01" inputMode="decimal"
               value={recibido} placeholder={String(total)} onChange={(e) => { setRecibido(e.target.value); setErrorCobro(''); }} /></label>
             {recibido !== '' && (Number(recibido) >= total
               ? <div className="cobro-resultado ok">Devuelta: <b>{RD(Number(recibido) - total)}</b></div>
               : <div className="cobro-resultado error">Faltan: <b>{RD(total - Number(recibido))}</b></div>)}
           </>}
-          {pago === 'credito' && <>
+          {!editando && pago === 'credito' && <>
             <label>Abono inicial (opcional)<input id="cobro-abono" className="cobro-monto" type="number" min="0" step="0.01" inputMode="decimal"
               value={abono.monto} placeholder="0" onChange={(e) => { setAbono({ ...abono, monto: e.target.value }); setErrorCobro(''); }} /></label>
             <label>Abona con<select value={abono.tipo_pago} onChange={(e) => setAbono({ ...abono, tipo_pago: e.target.value })}>
@@ -473,7 +559,7 @@ export default function Caja() {
           {errorCobro && <div className="error">{errorCobro}</div>}
           <div className="fila cobro-botones">
             <button type="button" className="sec" onClick={() => dlgCobro.current.close()}>Cerrar<kbd className="tecla">Esc</kbd></button>
-            <button type="submit" disabled={guardando || faltaEfectivo || sinExistBloqueada}>{guardando ? 'Facturando…' : <>Facturar<kbd className="tecla">Enter</kbd></>}</button>
+            <button type="submit" disabled={guardando || faltaEfectivo || sinExistBloqueada}>{guardando ? (editando ? 'Guardando…' : 'Facturando…') : <>{editando ? 'Guardar cambios' : 'Facturar'}<kbd className="tecla">Enter</kbd></>}</button>
           </div>
         </form>
       </dialog>
@@ -512,6 +598,30 @@ export default function Caja() {
           </div>
         </div>
       </dialog>
+    </div>
+  );
+}
+
+// Qué pasa con el dinero al editar: diferencia con el total anterior.
+function EdicionResumen({ editando, total, pago, turnoCerrado }) {
+  const dif = Math.round((total - editando.total) * 100) / 100;
+  const contadoAntes = editando.pago !== 'credito', contadoAhora = pago !== 'credito';
+  let texto;
+  if (contadoAntes && contadoAhora) {
+    texto = dif < 0 ? <>Devuélvele al cliente <b>{RD(-dif)}</b>.</> : dif > 0 ? <>Cobra al cliente <b>{RD(dif)}</b> más.</> : <>El total no cambia.</>;
+  } else if (!contadoAntes && !contadoAhora) {
+    texto = dif < 0 ? <>La deuda del cliente baja <b>{RD(-dif)}</b>.</> : dif > 0 ? <>La deuda del cliente sube <b>{RD(dif)}</b>.</> : <>La deuda del cliente no cambia.</>;
+    if (editando.abonado > 0) texto = <>{texto} Ya abonó {RD(editando.abonado)}; queda pendiente <b>{RD(Math.max(total - editando.abonado, 0))}</b>.</>;
+  } else if (contadoAntes) {
+    texto = <>Pasa de contado a crédito: devuélvele al cliente los <b>{RD(editando.total)}</b> que pagó; quedará debiendo <b>{RD(total)}</b>.</>;
+  } else {
+    texto = <>Pasa de crédito a contado: sale de la deuda del cliente y cobra <b>{RD(total)}</b> ahora.</>;
+  }
+  return (
+    <div className="cobro-sin-exist" style={{ background: '#eef3fb', color: '#1f3f6b' }}>
+      <span>{texto}</span>
+      <small>El inventario, los reportes por socia y categoría{pago === 'credito' || editando.pago === 'credito' ? ', el saldo del cliente' : ''} y el cuadre de caja se ajustan solos.</small>
+      {turnoCerrado && <small><b>Esta factura está en el cuadre #{turnoCerrado.numero}, que ya se cerró;</b> ese cuadre no cambia. Si hoy devuelves o cobras dinero, regístralo como salida o entrada en el cuadre de hoy.</small>}
     </div>
   );
 }
