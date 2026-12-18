@@ -44,7 +44,9 @@ export default function Clientes() {
 
   async function guardar(e) {
     e.preventDefault();
-    const { id, saldo_inicial, ...d } = form;
+    const { id, saldo_inicial, ...resto } = form;
+    // Un campo numérico borrado llega como "" y la base de datos no lo acepta: vacío = 0.
+    const d = { ...resto, limite_credito: Number(resto.limite_credito) || 0, descuento_pct: Number(resto.descuento_pct) || 0 };
     try {
       if (id) await q(supabase.from('clientes').update(d).eq('id', id));
       else {
